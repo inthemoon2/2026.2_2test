@@ -179,5 +179,38 @@
       comments: teamOut.reduce(function (a, t) { t.comments.forEach(function (c) { a.push({ cls: t.cls, no: t.no, fromNo: c.fromNo, good: c.good, improve: c.improve }); }); return a; }, []) };
   }
 
-  return { analyze: analyze, detect: detect, sidKeys: sidKeys, ITEMS: ITEMS };
+  /* ───────── 3) 교사 40 · 조원 30 · 반 친구 30 → 20점 환산 ─────────
+   * 평가마다 만점이 달라서(조원 1~3점, 반 친구 4문항×4점=16점, 교사 점수는 교사가 정한 만점)
+   * 먼저 "자기 만점 대비 비율(%)"로 맞춘 뒤 비율대로 합쳐요.
+   *   교사 비율   = 그 조의 교사 점수 ÷ 교사 만점
+   *   조원 비율   = 내가 받은 조원 점수의 평균 ÷ 3
+   *   반 친구 비율 = 우리 조가 다른 조들에게 받은 건당 평균 ÷ 16
+   *   종합(%) = 교사×40% + 조원×30% + 반 친구×30%  (비율 합이 100이 아니어도 비율대로 계산)
+   * 값이 없는 평가가 있으면 있는 것끼리 비율을 다시 맞추고 "일부 항목만 반영"으로 표시해요.
+   * 종합(%)가 급간 기준의 어느 칸에 들어가는지로 20점 환산 점수를 정해요. */
+  function bandScore(pct, bands) {
+    var b = (bands || []).slice().sort(function (x, y) { return y.min - x.min; });
+    for (var i = 0; i < b.length; i++) if (pct >= b[i].min) return b[i].score;
+    return b.length ? b[b.length - 1].score : null;
+  }
+  function finalize(res, teacher, cfg) {
+    var tmap = {}, team = {}, clamp = function (x) { return Math.max(0, Math.min(1, x)); };
+    (teacher || []).forEach(function (t) { if (t.score != null && t.score !== '' && !isNaN(Number(t.score))) tmap[s(t.cls) + '|' + s(t.no)] = Number(t.score); });
+    res.teams.forEach(function (t) { team[t.cls + '|' + t.no] = t; });
+    var W = { t: Number(cfg.wTeacher) || 0, m: Number(cfg.wMate) || 0, c: Number(cfg.wClass) || 0 };
+    return res.students.map(function (st) {
+      var k = st.cls + '|' + st.no, T = team[k], comp = [], miss = [];
+      var rt = tmap[k] != null && cfg.teacherMax > 0 ? clamp(tmap[k] / cfg.teacherMax) : null;
+      var rm = st.n ? clamp(st.avg / cfg.mateMax) : null;
+      var rc = T && T.presN ? clamp(T.presAvg / cfg.classMax) : null;
+      var parts = [['교사 평가', rt, W.t], ['조원 평가', rm, W.m], ['반 친구 평가', rc, W.c]], sw = 0, sv = 0;
+      parts.forEach(function (p) { if (p[2] <= 0) return; if (p[1] == null) miss.push(p[0]); else { sw += p[2]; sv += p[2] * p[1]; } });
+      var pct = sw > 0 ? Math.round(sv / sw * 1000 + 1e-9) / 10 : null;   // 부동소수점 오차로 84.75 가 84.7 이 되지 않도록 아주 작은 값을 더해요
+      return { cls: st.cls, no: st.no, sid: st.sid, name: st.name, n: st.n,
+        teacher: rt == null ? null : Math.round(rt * 1000) / 10, mate: rm == null ? null : Math.round(rm * 1000) / 10, klass: rc == null ? null : Math.round(rc * 1000) / 10,
+        pct: pct, scaled: pct == null ? null : bandScore(pct, cfg.bands), complete: sw > 0 && !miss.length, missing: miss };
+    });
+  }
+
+  return { analyze: analyze, detect: detect, sidKeys: sidKeys, ITEMS: ITEMS, finalize: finalize, bandScore: bandScore };
 });

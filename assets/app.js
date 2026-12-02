@@ -82,6 +82,7 @@
       try {
         const r = await api('login', { sid: $('#sid').value, name: $('#nm').value, pw: $('#pw').value });
         S.token = r.token; PJ.store.set('pj_token', r.token);
+        history.replaceState(null, '', location.pathname + location.search);   // 새로 로그인하면 첫 화면은 설정(이해도 점검/팀 홈)에 따라
         await boot();
       } catch (e) { renderLogin(e.message); }
     });
@@ -105,7 +106,11 @@
       S.me = S.st.me.name;
     } catch (e) { if (fatal(e)) return; app.innerHTML = '<div class="wrap"><div class="banner bad">' + esc(e.message) + '</div><p><button class="btn" onclick="location.reload()">다시 시도</button></p></div>'; return; }
     renderShell();
-    show(location.hash.replace('#', '') || 'home');
+    let first = location.hash.replace('#', '');
+    if (!first && !S.viewOnly) {   // 로그인 직후: 설정에 따라 내 역할 이해도 점검 화면이 먼저 열려요 (실패하면 팀 홈)
+      try { const r = await api('undLanding', {}, S.token); if (r && r.landing === 'und') first = 'und'; } catch (e) { /* 서버에 이해도 기능이 없으면 팀 홈 */ }
+    }
+    show(first || 'home');
     startPolling();
   }
 

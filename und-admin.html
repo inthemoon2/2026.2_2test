@@ -67,6 +67,7 @@
         <div><label>종료 후 제출 허용(초)</label><input type="number" id="s_GRACE_SEC" min="0"></div>
         <div><label>화면 이탈 1회 감점(점)</label><input type="number" id="s_LEAVE_PENALTY" min="0"></div>
         <div><label>학생에게 결과 공개</label><select id="s_SHOW_RESULT"><option value="Y">공개</option><option value="N">비공개</option></select></div>
+        <div><label>로그인 직후 첫 화면</label><select id="s_LANDING"><option value="und">내 역할 이해도 점검</option><option value="home">팀 홈 (기존 화면)</option></select></div>
       </div>
       <label style="margin-top:12px">Gemini 모델 이름</label>
       <input type="text" id="s_GEMINI_MODEL">
@@ -103,6 +104,6 @@
 <script src="config.js"></script>
 <script src="assets/common.js?v=20261102"></script>
 <script src="assets/und-api.js?v=20261130"></script>
-<script src="assets/und-admin.js?v=20261130"></script>
+<script src="assets/und-admin.js?v=20261202"></script>
 </body>
 </html>
