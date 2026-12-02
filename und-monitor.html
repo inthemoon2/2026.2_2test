@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>이탈 현황 모니터</title>
+<link rel="stylesheet" href="assets/und-monitor.css?v=20261130">
+</head>
+<body>
+
+<div id="gate" class="gate hidden">
+  <div class="gate-card">
+    <h2>🔒 관리자 로그인이 필요해요</h2>
+    <p style="margin:6px 0 12px">관리자 페이지에서 로그인한 뒤, 거기의 [이탈 모니터 화면 열기] 버튼으로 이 창을 열어 주세요.</p>
+    <div id="pwErr" class="err"></div>
+  </div>
+</div>
+
+<div id="mon" class="hidden">
+  <header class="top">
+    <h1 id="title">페이지 이탈 현황</h1>
+    <select id="cls" aria-label="반 선택"></select>
+    <div class="pills" id="pills"></div>
+    <span class="upd" id="upd"></span>
+  </header>
+  <div class="legend">카드 숫자 = 화면 이탈 <b>횟수</b> · 아래 시간 = 벗어나 있던 <b>누적 시간</b> · <b>−</b> 버튼은 실수로 기록된 횟수를 1회 줄여요</div>
+  <main class="grid" id="grid"></main>
+</div>
+
+<script src="config.js"></script>
+<script src="assets/common.js?v=20261102"></script>
+<script src="assets/und-api.js?v=20261130"></script>
+<script src="assets/und-monitor.js?v=20261130"></script>
+</body>
+</html>

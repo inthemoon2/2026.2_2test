@@ -13,6 +13,8 @@
     return String(curVal(id)).trim() !== '';
   };
   const locked = function () { return S.viewOnly || !!(S.st && S.st.locked); };
+  // 발표 자료(afterSubmit) 칸은 반대로: 활동지를 제출한 뒤에만 열린다
+  const fieldLocked = function (f) { return f && f.afterSubmit ? (S.viewOnly || !(S.st && S.st.locked)) : locked(); };
   const pageOf = function (id) { return S.schema.pages.filter(function (p) { return p.id === id; })[0]; };
 
   function missingList() {
@@ -131,7 +133,7 @@
     document.addEventListener('visibilitychange', function () { if (document.hidden) saveNow(); else if (S.st) poll(); });
     // 탭을 닫는 순간에도 마지막 입력을 보내 본다(브라우저가 허용하는 범위에서 최선). 보통은 자동 저장이 먼저 끝나 있어요.
     window.addEventListener('pagehide', function () {
-      if (!S.token || !S.st || locked()) return;
+      if (!S.token || !S.st || S.viewOnly) return;
       const ids = Object.keys(S.dirty).filter(function (id) { return !(id in S.conflicts); }); if (!ids.length) return;
       const fields = {}; ids.forEach(function (id) { fields[id] = { val: S.dirty[id], baseV: S.base[id] || 0 }; });
       try { fetch(window.APP_CONFIG.API_URL, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'saveFields', payload: { page: S.page, fields: fields }, token: S.token }) }); } catch (e) { /* 무시 */ }
@@ -147,7 +149,7 @@
     renderNav();
   }
   function renderNav() {
-    const items = [{ id: 'home', label: '팀 홈' }].concat(S.schema.pages.map(function (p) { return { id: p.id, label: p.no + '. ' + p.title, pct: pagePct(p.id) }; })).concat([{ id: 'rpt', label: '📄 보고서 · 피드백' }]);
+    const items = [{ id: 'home', label: '팀 홈' }].concat(S.schema.pages.map(function (p) { return { id: p.id, label: p.no + '. ' + p.title, pct: pagePct(p.id) }; })).concat([{ id: 'rpt', label: '📄 보고서 · 피드백' }, { id: 'und', label: '🧭 내 역할 이해도 점검' }]);
     const nav = $('#nav'), btns = $$('button', nav);
     // 버튼을 새로 만들지 않고 제자리에서 갱신한다. (클릭하는 순간 버튼이 바뀌면 클릭이 취소되기 때문)
     if (btns.length !== items.length) {
@@ -162,13 +164,16 @@
   }
 
   async function show(id) {
-    if (id !== 'home' && id !== 'rpt' && !pageOf(id)) id = 'home';
+    if (id !== 'home' && id !== 'rpt' && id !== 'und' && !pageOf(id)) id = 'home';
+    if (id !== 'und' && window.UND_RUNNING && window.UND_RUNNING()) { toast('이해도 점검을 하는 중에는 다른 탭으로 이동할 수 없어요. 제출하거나 시간이 끝난 뒤에 이동해 주세요.', 'err'); return; }
+    if (id !== 'und' && window.UNDS) window.UNDS.unmount();
     await flush();
     S.focus = '';
     S.page = id; history.replaceState(null, '', '#' + id);
     renderNav();
     const main = $('#main');
     main.classList.toggle('wide', id === 'rpt');
+    if (id === 'und') { main.innerHTML = ''; window.scrollTo(0, 0); renderWho(); if (window.UNDS) window.UNDS.mount(main); else main.innerHTML = '<div class="banner bad">이해도 점검 화면을 불러오지 못했어요. 새로고침해 주세요.</div>'; return; }
     main.innerHTML = id === 'home' ? homeHtml() : id === 'rpt' ? rptHtml() : pageHtml(pageOf(id));
     window.scrollTo(0, 0);
     if (id !== 'home' && id !== 'rpt') { $$('textarea', main).forEach(updateCount); }
@@ -211,7 +216,7 @@
     if (S.viewOnly) return '<div class="banner info"><b>교사 보기(읽기 전용)</b> — 학생들이 쓰는 내용이 몇 초마다 자동으로 갱신돼요. 이 화면에서는 수정·제출할 수 없습니다.' + (t.reportId ? '<br><a href="' + esc(PJ.reportLink(t.reportId)) + '" target="_blank" rel="noopener">보고서 보기</a>' : '') + '</div>';
     return '<div class="banner ok"><b>제출이 완료되어 수정할 수 없어요.</b> (' + esc(t.submitAt || '') + ' · ' + esc(t.submitBy || '') + ')<br>' +
       (t.reportId ? '<a href="' + esc(PJ.reportLink(t.reportId)) + '" target="_blank" rel="noopener">보고서 보기</a> · <a href="' + esc(PJ.reportLink(t.reportId) + '&print=1') + '" target="_blank" rel="noopener">PDF로 저장하기</a>' : '') +
-      '<br><span class="small">고쳐야 할 내용이 있으면 선생님께 말씀드려 "수정 허용"을 받아 주세요.</span></div>';
+      '<br><span class="small"><b>발표 자료(6단계 6-2)는 계속 올릴 수 있어요.</b> 그 밖에 고쳐야 할 내용이 있으면 선생님께 말씀드려 "수정 허용"을 받아 주세요.</span></div>';
   }
 
   /* ───────── 단계 페이지 ───────── */
@@ -221,12 +226,23 @@
       '<div class="card"><h2>' + pg.no + '. ' + esc(pg.title) + '</h2><p>' + esc(pg.intro || '') + '</p>' +
       ((pg.owners || []).length ? '<p class="small muted">주로 맡는 역할: ' + pg.owners.map(function (o) { return '<span class="chip">' + esc(o) + '</span>' + (mine.indexOf(o) >= 0 ? ' <span class="badge brand">내 역할</span>' : ''); }).join(' ') + '</p>' : '') +
       '</div>';
-    pg.sections.forEach(function (sc) {
-      h += '<div class="card"><h3>' + esc(sc.title) + '</h3>' + sc.fields.map(fieldHtml).join('') + '</div>';
+    const isLast = pg.id === S.schema.pages[S.schema.pages.length - 1].id;
+    let tailAt = -1; pg.sections.forEach(function (sc, i) { if (!sc.fields.some(function (f) { return f.afterSubmit; })) tailAt = i; });
+    pg.sections.forEach(function (sc, i) {
+      const after = sc.fields.some(function (f) { return f.afterSubmit; });
+      h += '<div class="card"><h3>' + esc(sc.title) + '</h3>' + (after ? pptNoteHtml() : '') + sc.fields.map(fieldHtml).join('') + '</div>';
+      if (isLast && i === tailAt) h += tailHtml();
     });
-    if (pg.id === S.schema.pages[S.schema.pages.length - 1].id) h += tailHtml();
     h += '<div class="row no-print" style="justify-content:space-between">' + navBtn(pg, -1) + navBtn(pg, 1) + '</div>';
     return h;
+  }
+  function pptNoteHtml() {
+    if (S.viewOnly) return '';
+    const d = S.st.ppt, due = d ? '<br><span class="small">발표 자료 올리는 기한: <b>' + esc(d.at) + '</b></span>' : '';
+    const t = S.st.team, rl = t.reportId ? PJ.reportLink(t.reportId) : '';
+    if (!S.st.locked) return '<div class="banner info"><b>이 칸은 활동지를 제출하면 열려요.</b><br><span class="small">① 6-1 "나의 기여"를 쓰고 → ② 팀장이 6-1 바로 아래 "교사에게 최종 제출하기"를 누르면 → ③ 보고서가 완성돼요. ④ 그 보고서를 보며 발표 자료를 만들어 여기에 올려요.</span>' + due + '</div>';
+    return '<div class="banner ok"><b>활동지가 제출되어 보고서가 완성됐어요.</b> 이제 보고서를 보며 만든 발표 자료를 올려 주세요. 조원 누구나 올릴 수 있어요.' +
+      (rl ? '<br><a href="' + esc(rl) + '" target="_blank" rel="noopener">보고서 보기</a> · <a href="' + esc(rl + '&print=1') + '" target="_blank" rel="noopener">PDF로 저장하기</a>' : '') + due + '</div>';
   }
   function navBtn(pg, d) {
     const i = S.schema.pages.indexOf(pg) + d;
@@ -245,7 +261,7 @@
   }
 
   function controlHtml(f, name, sub) {
-    const id = fieldKey(f, name), v = curVal(id), ro = locked() || (f.perMember && name !== S.me);
+    const id = fieldKey(f, name), v = curVal(id), ro = fieldLocked(f) || (f.perMember && name !== S.me);
     const dis = ro ? ' disabled' : '';
     const label = sub ? esc(name) + (name === S.me ? ' (나)' : '') : esc(f.label) + (f.req ? ' <span class="badge warn">필수</span>' : '');
     const lab = '<label class="f" for="f_' + esc(id) + '">' + label + '</label>';
@@ -282,7 +298,8 @@
       }
       h += '<p><a href="' + esc(file.view) + '" target="_blank" rel="noopener">드라이브에서 열기</a></p>';
     } else h += '<p class="muted">아직 올린 파일이 없어요.</p>';
-    if (!locked()) h += '<p class="no-print"><label class="btn ghost sm" style="cursor:pointer">' + (file ? '다른 파일로 바꾸기' : '파일 선택') + '<input type="file" accept="' + accept + '" data-upload="' + esc(id) + '" style="display:none"></label> <span class="small muted">최대 ' + limit + (f.kind === 'csv' ? ' · 더 크면 아래 "데이터 원본 링크" 칸에 주소를 적어요' : '') + '</span></p>';
+    if (f.afterSubmit && !fieldLocked(f) === false && !S.viewOnly) h += '<p class="small muted">활동지를 제출하면 이 칸이 열려요.</p>';
+    if (!fieldLocked(f)) h += '<p class="no-print"><label class="btn ghost sm" style="cursor:pointer">' + (file ? '다른 파일로 바꾸기' : '파일 선택') + '<input type="file" accept="' + accept + '" data-upload="' + esc(id) + '" style="display:none"></label> <span class="small muted">최대 ' + limit + (f.kind === 'csv' ? ' · 더 크면 아래 "데이터 원본 링크" 칸에 주소를 적어요' : '') + '</span></p>';
     return h + '</div>';
   }
 
@@ -301,7 +318,7 @@
     box.className = 'cnt' + (min ? (n >= min ? ' ok' : ' low') : '');
   }
   function onInput(e) {
-    const el = e.target.closest('[data-fid]'); if (!el || locked()) return;
+    const el = e.target.closest('[data-fid]'); if (!el || fieldLocked(fieldDef(el.dataset.fid.split('@')[0]))) return;
     if (e.target.type === 'file') return;
     const id = el.dataset.fid;
     if (e.type === 'input' && (el.dataset.multi || el.dataset.check || el.tagName === 'SELECT')) return;   // 선택형은 change 에서 처리
@@ -320,7 +337,7 @@
   function saveNow() {
     clearTimeout(S.timer);
     if (S.inflight) return S.inflight;
-    if (!S.st || locked()) return Promise.resolve();
+    if (!S.st || S.viewOnly) return Promise.resolve();
     S.inflight = doSave().then(function () { S.inflight = null; }, function () { S.inflight = null; });
     return S.inflight;
   }
@@ -454,7 +471,8 @@
       '<tr><th>1차시</th><td>팀원이 <b>1. 문제 정의</b>를 나누어 써요. 데이터 엔지니어는 <b>2. 데이터 수집·전처리</b>를 시작해요.</td></tr>' +
       '<tr><th>2차시</th><td>1번 정리를 마무리해요. 데이터 엔지니어는 2번을 쓰고 <b>코랩 파일 링크와 필요한 파일</b>을 올려요(2-4). <b>팀장</b>이 그 코랩을 직접 실행해 오류를 점검하고, 고친 파일을 모델 개발자에게 전달해요. 모델 개발자는 고친 파일에 이어서 모델 개발을 시작해요.</td></tr>' +
       '<tr><th>3차시</th><td>모델 개발자가 <b>3. 모델 개발·평가</b>를 쓰고, <b>팀장</b>이 그 코랩을 실행해 오류를 점검해요(3-3). 도메인 분석가와 AI 윤리·소통 담당은 고친 파일을 받아 <b>4번·5번</b>을 써요.</td></tr>' +
-      '<tr><th>최종 제출</th><td>마지막 수행평가 뒤 <b>' + ((S.st.deadline && S.st.deadline.hours) || 48) + '시간 안에</b> 팀장이 제출해요. 조원은 그 안에 6-2 "나의 기여"를 써요.</td></tr></tbody></table></div>' +
+      '<tr><th>최종 제출</th><td>마지막 수행평가 뒤 <b>' + ((S.st.deadline && S.st.deadline.hours) || 48) + '시간 안에</b> 팀장이 제출해요. 조원은 그 안에 6-1 "나의 기여"를 써요.</td></tr>' +
+      '<tr><th>발표 자료</th><td>활동지를 제출하면 보고서가 완성돼요. 그 <b>보고서를 보며 발표 자료를 만들어</b> 6단계 6-2에 올려요.</td></tr></tbody></table></div>' +
       '<p class="small muted">선생님이 각 차시마다 참여도와, 어떤 질문과 고민을 했는지를 기록해요. 궁금한 점은 주저하지 말고 질문해 보세요.</p></div>';
   }
   function reportCardHtml() {
@@ -473,11 +491,11 @@
     if (S.st.locked || S.viewOnly) return '';
     const miss = missingList(), rule = S.st.submitRule || { canSubmit: true, leaders: [] };
     const head = '<div class="card" id="submitCard"><h2>교사에게 최종 제출하기</h2>';
-    if (!rule.canSubmit) return head + '<div class="banner info"><b>최종 제출은 팀장(' + esc(rule.leaders.join(', ')) + ')이 해요.</b><br><span class="small">나는 6-2 "나의 기여"에 내가 한 일을 쓰면 돼요. 마감 전에 팀장이 제출하니, 다 썼다면 팀장에게 알려 주세요.</span></div>' +
+    if (!rule.canSubmit) return head + '<div class="banner info"><b>최종 제출은 팀장(' + esc(rule.leaders.join(', ')) + ')이 해요.</b><br><span class="small">나는 6-1 "나의 기여"에 내가 한 일을 쓰면 돼요. 마감 전에 팀장이 제출하니, 다 썼다면 팀장에게 알려 주세요. 제출 뒤에는 6-2에 발표 자료를 올려요.</span></div>' +
       (miss.length ? '<p class="small">아직 비어 있는 필수 항목이 ' + miss.length + '개 있어요. 팀장과 함께 확인해 보세요.</p>' : '') + '</div>';
     return head +
       (miss.length ? '<div class="banner warn"><b>아직 비어 있는 필수 항목이 ' + miss.length + '개 있어요.</b><ul class="small">' + miss.slice(0, 12).map(function (m) { return '<li><a href="#' + m.page + '" data-go="' + m.page + '" onclick="return false">' + esc(pageOf(m.page).no + '단계') + '</a> ' + esc(m.label) + '</li>'; }).join('') + (miss.length > 12 ? '<li>…외 ' + (miss.length - 12) + '개</li>' : '') + '</ul></div>' : '<div class="banner ok">필수 항목을 모두 채웠어요.</div>') +
-      '<p>제출하면 <b>더 이상 수정할 수 없어요.</b> 조원 모두가 6-2 "나의 기여"를 썼는지 확인했나요?</p>' +
+      '<p>제출하면 <b>더 이상 수정할 수 없어요.</b> 조원 모두가 6-1 "나의 기여"를 썼는지 확인했나요?<br><span class="small">제출하면 보고서가 완성돼요. 그다음 <b>6-2에서 발표 자료</b>를 올릴 수 있어요.</span></p>' +
       '<p><button class="btn" id="submitBtn">교사에게 최종 제출하기</button></p></div>';
   }
   function tailHtml() {
@@ -521,7 +539,7 @@
       S.st.presence = r.presence;
       if (r.changed) {
         const wasLocked = S.st.locked;
-        S.st.rev = r.rev; S.st.content = r.content; S.st.files = r.files; S.st.locked = r.locked; S.st.team = r.team; S.st.members = r.members; S.st.progress = r.progress; S.st.deadline = r.deadline; S.st.submitRule = r.submitRule;
+        S.st.rev = r.rev; S.st.content = r.content; S.st.files = r.files; S.st.locked = r.locked; S.st.team = r.team; S.st.members = r.members; S.st.progress = r.progress; S.st.deadline = r.deadline; S.st.ppt = r.ppt; S.st.submitRule = r.submitRule;
         if (wasLocked !== r.locked) { renderTop(); await show(S.page); }
         else applyRemote();
       }

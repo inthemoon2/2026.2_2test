@@ -28,7 +28,7 @@
   async function boot() {
     if (!A.token) return renderLogin();
     try { A.schema = A.schema || await api('schema'); await loadOverview(); } catch (e) { if (e.code === 'BAD_TOKEN' || e.code === 'EXPIRED') return logout(e.message); app.innerHTML = '<div class="wrap"><div class="banner bad">' + esc(e.message) + '</div></div>'; return; }
-    const tabs = [['overview', '진행 현황'], ['sess', '차시별 점검'], ['roster', '명단 · 비밀번호'], ['score', '채점 · 세특 재료'], ['table', '채점표'], ['peer', '동료평가 가져오기'], ['settings', '설정']];
+    const tabs = [['overview', '진행 현황'], ['sess', '차시별 점검'], ['roster', '명단 · 비밀번호'], ['score', '채점 · 세특 재료'], ['table', '채점표'], ['peer', '동료평가 가져오기'], ['und', '🧭 이해도 점검'], ['settings', '설정']];
     app.innerHTML = '<header class="top"><div class="wrap"><b>관리자 · 사회문제 해결 기계학습 프로젝트</b><span class="grow"></span><a class="btn sm" href="index.html">학생 화면</a><button class="btn sm" id="lo">로그아웃</button></div></header>' +
       '<nav class="nav" id="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav><main class="wrap wide" id="main"></main>';
     $('#lo').onclick = function () { logout(''); };
@@ -58,6 +58,7 @@
       else if (t === 'score') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = scoreShellHtml(); if (A.team) loadTeam(A.team.team ? A.team.team.tid : A.team); }
       else if (t === 'table') { main.innerHTML = '<p class="muted">채점표를 불러오는 중…</p>'; const r = await call('scoreTable'); if (my !== A.nav) return; A.table = r; main.innerHTML = tableHtml(); }
       else if (t === 'peer') main.innerHTML = peerHtml();
+      else if (t === 'und') main.innerHTML = '<iframe src="und-admin.html?v=20261130" title="이해도 점검 관리" style="width:100%;height:calc(100vh - 150px);min-height:620px;border:0;background:transparent"></iframe>';
       else if (t === 'settings') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = settingsHtml(); }
     } catch (e) { toast(e.message, 'err'); }
   }
@@ -78,12 +79,13 @@
       '<select id="clsf" style="width:auto"><option value="">전체 반</option>' + classes.map(function (c) { return '<option value="' + esc(c) + '"' + (A.filter === c ? ' selected' : '') + '>' + esc(c) + '반</option>'; }).join('') + '</select>' +
       '<button class="btn ghost sm" data-act="refresh">새로고침</button></div>' +
       '<p class="small muted">조 ' + teams.length + '개 · 제출 완료 ' + sub + '개. 단계별 숫자는 필수 항목 작성 비율(%)입니다. <b>접속 중</b>은 최근 40초 안에 화면을 연 학생과 그 위치이고, 15초마다 자동으로 갱신돼요.</p>' +
-      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>반-조</th><th>분야</th><th>상태</th><th>전체</th>' + o.pages.map(function (p) { return '<th title="' + esc(p.title) + '">' + p.no + '단계</th>'; }).join('') + '<th>접속 중 (위치)</th><th>마지막 수정</th><th>점검</th><th></th></tr></thead><tbody>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>반-조</th><th>분야</th><th>상태</th><th>전체</th>' + o.pages.map(function (p) { return '<th title="' + esc(p.title) + '">' + p.no + '단계</th>'; }).join('') + '<th>발표 자료</th><th>접속 중 (위치)</th><th>마지막 수정</th><th>점검</th><th></th></tr></thead><tbody>' +
       teams.map(function (t) {
         const warn = []; if (!t.hasPw) warn.push('<span class="badge warn">비번 미발급</span>'); if (t.noSid) warn.push('<span class="badge warn">학번 ' + t.noSid + '명 없음</span>'); if (t.nStudents < 3 || t.nStudents > 5) warn.push('<span class="badge warn">' + t.nStudents + '명</span>');
         return '<tr><td><b>' + esc(t.cls) + '-' + esc(t.no) + '</b></td><td>' + esc(t.field) + '</td><td>' + (t.status === '제출완료' ? '<span class="badge ok">제출 완료</span>' : '<span class="badge">작성 중</span>') + (t.late ? ' <span class="badge bad" title="마감 시각 이후에 제출했어요">마감 후 제출</span>' : '') + (t.scored ? ' <span class="badge brand">채점됨</span>' : '') + '</td>' +
           '<td style="min-width:90px"><div class="bar' + (t.progress === 100 ? ' full' : '') + '"><i style="width:' + t.progress + '%"></i></div><span class="small">' + t.progress + '%</span></td>' +
           o.pages.map(function (p) { const v = t.pages[p.id]; return '<td class="small">' + (v == null ? '-' : v + '%') + '</td>'; }).join('') +
+          '<td class="small">' + (t.status !== '제출완료' ? '-' : t.ppt ? '<span class="badge ok">올림</span>' : '<span class="badge warn">미제출</span>') + '</td>' +
           '<td class="small">' + (t.online && t.online.length ? t.online.map(function (p) { return '<div title="' + esc(fieldLabel(p.field)) + '"><span class="dot"></span>' + esc(p.name) + ' · ' + esc(pageLabel(p.page)) + '</div>'; }).join('') : '<span class="muted">-</span>') + '</td><td class="small">' + esc(t.lastEdit || '-') + '<br><span class="muted">' + esc(t.lastBy || '') + '</span></td><td>' + warn.join(' ') + '</td>' +
           '<td style="white-space:nowrap"><button class="btn sm ghost" data-open="' + esc(t.tid) + '">채점·상세</button> <button class="btn sm ghost" data-view="' + esc(t.tid) + '">화면 보기</button> ' + (t.reportId ? '<a class="btn sm ghost" target="_blank" rel="noopener" href="' + esc(PJ.reportLink(t.reportId)) + '">보고서</a> ' : '') + (t.status === '제출완료' ? '<button class="btn sm danger ghost" data-reopen="' + esc(t.tid) + '">수정 허용</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div></div>';
@@ -305,6 +307,7 @@
       '<h3 style="margin-top:18px">최종 제출 마감과 제출 권한</h3>' +
       '<p><label class="f" for="s_s3">3차시(마지막 수행평가) 종료 일시</label><input id="s_s3" type="datetime-local" value="' + esc(s.session3At || '') + '" style="max-width:260px"><span class="hint">입력하면 이 시각부터 아래 시간 뒤가 "최종 제출 마감"이에요. 학생 화면에 마감 시각이 표시돼요.</span></p>' +
       '<p><label class="f" for="s_dh">마감까지 주는 시간 (시간)</label><input id="s_dh" type="number" min="1" max="720" value="' + esc(s.deadlineHours || '48') + '" style="width:120px"></p>' +
+      '<p><label class="f" for="s_pd">발표 자료 올리는 기한 (선택)</label><input id="s_pd" type="datetime-local" value="' + esc(s.pptDue || '') + '" style="max-width:260px"><span class="hint">활동지를 제출한 조가 보고서를 보고 발표 자료를 올리는 기한이에요. 학생 화면에 표시되고, 아래 "마감 후 막기"를 켜면 이 시각 뒤에는 올릴 수 없어요. 비워 두면 기한이 없어요.</span></p>' +
       '<p><label><input type="checkbox" id="s_dl"' + (s.deadlineLock === '1' ? ' checked' : '') + '> 마감 시각이 지나면 수정·파일 올리기·제출을 막기</label><br><span class="small muted">끄면 마감 뒤에도 제출은 되지만 진행 현황에 "마감 후 제출"로 표시돼요.</span></p>' +
       '<p><label><input type="checkbox" id="s_ls"' + (s.leaderSubmit !== '0' ? ' checked' : '') + '> 최종 제출은 팀장(프로젝트 매니저)만 할 수 있게 하기</label></p>' +
       '<button class="btn" data-act="save-settings">저장</button></div>' +
@@ -333,7 +336,7 @@
   function sessBody(n, teams) {
     const sess = A.sess.data.sessions[n - 1];
     return '<div class="banner info small"><b>' + esc(sess.title) + '</b> · ' + esc(sess.desc) + '</div>' +
-      '<p class="small muted">참여도: ' + [5, 4, 3, 2, 1].map(function (k) { return k + ' ' + LV_TXT[k]; }).join(' · ') + '</p>' + teams.map(function (t) { try { return teamCard(t, n); } catch (e) { return '<div class="banner bad">' + esc(t.cls + '-' + t.no) + '조를 표시하지 못했어요: ' + esc(e.message) + '</div>'; } }).join('');
+      '<p class="small muted">참여도: ' + [5, 4, 3, 2, 1].map(function (k) { return k + ' ' + LV_TXT[k]; }).join(' · ') + ' — <b>기본값은 4(적극적)</b>이에요. 다른 학생만 바꿔 주세요.</p>' + teams.map(function (t) { try { return teamCard(t, n); } catch (e) { return '<div class="banner bad">' + esc(t.cls + '-' + t.no) + '조를 표시하지 못했어요: ' + esc(e.message) + '</div>'; } }).join('');
   }
   function hintHtml(h) { return !h ? '' : (typeof h === 'string' ? esc(h) : '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">코랩 파일 열어 보기 ↗</a>'); }
   function teamCard(t, n) {
@@ -455,7 +458,7 @@
     if (act === 'pw-print') { const s = $('#slips'); const w = document.createElement('div'); w.id = 'printArea'; w.innerHTML = s.innerHTML; document.body.appendChild(w); $$('body > :not(#printArea):not(script)').forEach(function (n) { n.dataset.hid = n.style.display || ' '; n.style.display = 'none'; }); window.print(); $$('[data-hid]').forEach(function (n) { n.style.display = n.dataset.hid === ' ' ? '' : n.dataset.hid; delete n.dataset.hid; }); w.remove(); return; }
     if (act === 'vall') return guard(async function () { const r = await call('runVirtualAll'); toast(r.teams + '개 조의 가상 채점을 "가상채점" 시트에 기록했어요', 'ok'); })();
     if (act === 'tcsv') return PJ.downloadCsv('채점표.csv', [A.table.headers].concat(A.table.rows.map(function (r) { return A.table.headers.map(function (h) { return r[h]; }); })));
-    if (act === 'save-settings') return guard(async function () { const r = await call('saveSettings', { schoolName: $('#s_school').value, baseScore: $('#s_base').value, siteUrl: $('#s_url').value, session3At: $('#s_s3').value, deadlineHours: $('#s_dh').value, deadlineLock: $('#s_dl').checked, leaderSubmit: $('#s_ls').checked }); A.ov.settings = r.settings; toast('저장했어요', 'ok'); })();
+    if (act === 'save-settings') return guard(async function () { const r = await call('saveSettings', { schoolName: $('#s_school').value, baseScore: $('#s_base').value, siteUrl: $('#s_url').value, session3At: $('#s_s3').value, pptDue: $('#s_pd').value, deadlineHours: $('#s_dh').value, deadlineLock: $('#s_dl').checked, leaderSubmit: $('#s_ls').checked }); A.ov.settings = r.settings; toast('저장했어요', 'ok'); })();
   }
   async function onChange(e) {
     const sc = e.target.closest('.sesscard'); if (sc) return sessSave(sc);
