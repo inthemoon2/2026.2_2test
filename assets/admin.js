@@ -35,6 +35,7 @@
     $('#nav').addEventListener('click', function (e) { const b = e.target.closest('[data-t]'); if (b) go(b.dataset.t); });
     $('#main').addEventListener('click', onClick);
     $('#main').addEventListener('change', onChange);
+    $('#main').addEventListener('input', function (e) { if (e.target.id === 'pfq' && A.pf) { A.pf.q = e.target.value; pfTables(); } });
     go(A.tab);
   }
   let mouseDown = false;
@@ -266,9 +267,97 @@
   }
 
   /* ───────── 동료평가 가져오기 ───────── */
+  /* ── 구글 폼 응답 집계 (조원 평가 + 조별 발표 평가) ── 계산은 assets/peer-calc.js ── */
+  const fmt = function (v) { return v == null || v === '' ? '-' : String(v); };
   function peerHtml() {
-    return '<div class="card"><h2>동료평가 파일 가져오기</h2><p class="small">엑셀(.xlsx)·CSV 파일을 올리면 <b>어느 열이 평가자 / 평가받는 학생 / 점수인지</b> 고르는 화면이 나와요. 한 줄이 "한 사람이 한 사람을 평가한 기록"인 형태를 기준으로 하며, 학생별 점수 평균을 구해 <b>원점수</b>로 저장합니다. 20점 만점으로의 <b>환산은 하지 않아요</b>(기준이 정해지면 채점 탭에서 입력).</p>' +
-      '<input type="file" id="pfile" accept=".csv,.tsv,.txt,.xlsx,.xls"> <details style="display:inline-block"><summary>붙여넣기</summary><textarea id="ppaste" placeholder="표를 복사해서 붙여넣기"></textarea><button class="btn ghost sm" data-act="pparse-paste">확인</button></details><div id="pmap"></div><div id="pres"></div></div>';
+    return '<div class="card"><h2>동료평가 집계 (구글 폼 응답 파일)</h2>' +
+      '<p class="small">구글 폼 <b>[응답] → 스프레드시트 → 파일 → 다운로드(.xlsx 또는 .csv)</b> 한 파일을 올리면 <b>학번순 학생별 받은 점수 합계</b>와 <b>반별 조 합계</b>를 자동으로 계산해요. 올린 파일은 서버에 저장하지 않고 이 화면에서만 계산해요.</p>' +
+      '<div class="opts" style="margin:6px 0 10px"><label><input type="checkbox" id="pf_self" checked> 자기 자신을 평가한 줄 제외</label><label><input type="checkbox" id="pf_own" checked> 자기 조를 평가한 발표 평가 제외</label><label><input type="checkbox" id="pf_last" checked> 같은 학번이 여러 번 제출하면 마지막 응답만 사용</label></div>' +
+      '<input type="file" id="pffile" accept=".csv,.tsv,.txt,.xlsx,.xls"> <details style="display:inline-block"><summary>붙여넣기</summary><textarea id="pfpaste" placeholder="응답 시트를 전체 복사해서 붙여넣기"></textarea><button class="btn ghost sm" data-act="pf-paste">확인</button></details>' +
+      '<div id="pfres"></div></div>' +
+      '<details class="card"><summary><b>다른 형식의 파일 가져오기</b> <span class="small muted">(평가자·평가받은 학생·점수 열을 직접 고르는 기존 방식 · 채점표 원점수에 저장)</span></summary>' + peerLegacyHtml() + '</details>';
+  }
+  async function pfLoad(table) {
+    const r = await call('scoreTable');
+    const roster = (r.rows || []).map(function (x) { return { cls: String(x['반']), no: String(x['조']), sid: String(x['학번'] || ''), name: String(x['이름'] || '') }; });
+    if (!roster.length) { $('#pfres').innerHTML = '<div class="banner bad">등록된 학생이 없어요. "명단 · 비밀번호" 탭에서 명단을 먼저 올려 주세요.</div>'; return; }
+    A.pf = { table: table, roster: roster, cls: '', q: '', res: null };
+    pfRun();
+  }
+  function pfRun() {
+    const pf = A.pf; if (!pf) return;
+    try { pf.res = PeerCalc.analyze(pf.table, pf.roster.map(function (m) { return { cls: m.cls, no: m.no, sid: m.sid, name: m.name }; }), { excludeSelf: $('#pf_self').checked, excludeOwnTeam: $('#pf_own').checked, lastOnly: $('#pf_last').checked }); }
+    catch (e) { pf.res = null; $('#pfres').innerHTML = '<div class="banner bad">' + esc(e.message) + '</div>'; return; }
+    const R = pf.res, N = R.notes, classes = Array.from(new Set(R.students.map(function (s) { return s.cls; }))).sort(function (a, b) { return Number(a) - Number(b); });
+    const warn = [];
+    if (N.evalUnmatched.length) warn.push('<b>명단에서 찾지 못한 응답자 ' + N.evalUnmatched.length + '명</b> (학번을 잘못 쓴 경우) — ' + esc(N.evalUnmatched.slice(0, 20).join(', ')));
+    if (N.targetUnmatched.length) warn.push('<b>평가할 조원 이름을 찾지 못한 ' + N.targetUnmatched.length + '건</b> — ' + esc(N.targetUnmatched.slice(0, 20).join(' / ')));
+    if (N.teamMismatch.length) warn.push('<b>폼에 쓴 조와 명단의 조가 다른 응답 ' + N.teamMismatch.length + '건</b> (명단 기준으로 계산) — ' + esc(N.teamMismatch.slice(0, 12).join(', ')));
+    if (N.badTeam) warn.push('명단에 없는 조를 평가한 발표 평가 ' + N.badTeam + '건은 제외했어요.');
+    $('#pfres').innerHTML = '<div class="banner ok" style="margin-top:12px"><b>응답 ' + N.rows + '줄 중 ' + N.used + '명의 응답을 반영</b>했어요. 조원 평가 ' + N.memberRatings + '건 · 발표 평가 ' + N.presRatings + '건' +
+      (N.dup ? ' · 같은 학번 중복 ' + N.dup + '건(마지막 응답만 사용)' : '') + (N.selfSkipped ? ' · 본인 평가 제외 ' + N.selfSkipped + '건' : '') + (N.ownTeamSkipped ? ' · 자기 조 발표 평가 제외 ' + N.ownTeamSkipped + '건' : '') +
+      '<br><span class="small">인식한 설문 구조: 조원 평가 ' + R.cols.pairs + '칸 · 조별 발표 평가 ' + R.cols.blocks + '블록' + (R.cols.hasReason ? ' · 최하점 사유 있음' : '') + '</span></div>' +
+      warn.map(function (w) { return '<div class="banner warn small">' + w + '</div>'; }).join('') +
+      '<div class="row" style="align-items:end;margin:10px 0"><div><label class="f small" for="pfcls">반 보기</label><select id="pfcls"><option value="">전체 반</option>' + classes.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '반</option>'; }).join('') + '</select></div>' +
+      '<div><label class="f small" for="pfq">학생 찾기 (이름·학번)</label><input id="pfq" type="search" placeholder="예: 홍길동 또는 10105"></div>' +
+      '<div><button class="btn ghost sm" data-act="pf-csv-t">조별 합계 CSV</button> <button class="btn ghost sm" data-act="pf-csv-s">학생별 합계 CSV</button> <button class="btn ghost sm" data-act="pf-csv-c">발표 의견 CSV</button></div></div>' +
+      '<div id="pftables"></div>' +
+      '<div class="banner info small" style="margin-top:14px"><b>채점표에 반영하려면?</b> 채점표의 "동료평가 원점수"에는 <b>받은 점수의 평균(1~3점)</b>이 들어가요(환산 점수는 따로 입력). 지금 계산한 결과로 바꾸려면 <button class="btn sm" data-act="pf-save">채점표 원점수로 저장</button></div>';
+    $('#pfcls').value = pf.cls; $('#pfq').value = pf.q;
+    pfTables();
+  }
+  function pfTables() {
+    const pf = A.pf, R = pf && pf.res; if (!R) return;
+    const inCls = function (x) { return !pf.cls || x.cls === pf.cls; }, q = pf.q.trim().toLowerCase();
+    // ① 반별 조 합계
+    const teams = R.teams.filter(inCls), clsList = Array.from(new Set(teams.map(function (t) { return t.cls; })));
+    let h = '<div class="card"><h3>① 반별 조 합계</h3><p class="small muted">조원 평가 합계 = 그 조 학생들이 받은 점수(1~3점)의 총합. 발표 평가 합계 = 다른 조들이 준 4문항(각 1~4점, 한 번에 최대 16점)의 총합. 평가한 조 수가 달라 합계만으로는 불공평할 수 있어 <b>건당 평균</b>과 순위도 같이 보여요.</p>';
+    clsList.forEach(function (c) {
+      const ts = teams.filter(function (t) { return t.cls === c; }), sum = function (k) { return ts.reduce(function (a, t) { return a + t[k]; }, 0); };
+      h += '<h4 style="margin:14px 0 6px">' + esc(c) + '반</h4><div class="tbl-wrap"><table class="tbl"><thead><tr><th>조</th><th>인원</th><th>조원 평가 합계</th><th>조원 평가 건수</th><th>발표 평가 합계</th><th>발표 평가 건수</th><th>발표 건당 평균(16점)</th>' + PeerCalc.ITEMS.map(function (it) { return '<th>' + esc(it.label) + '(4점)</th>'; }).join('') + '<th>순위</th></tr></thead><tbody>' +
+        ts.map(function (t) {
+          return '<tr><td><b>' + esc(t.no) + '조</b></td><td>' + t.size + '</td><td><b>' + t.memSum + '</b></td><td>' + t.memN + '</td><td><b>' + t.presSum + '</b></td><td>' + (t.presN || '<span class="badge warn">0</span>') + '</td><td>' + fmt(t.presAvg) + '</td>' +
+            t.itemAvg.map(function (v) { return '<td>' + fmt(v) + '</td>'; }).join('') + '<td>' + (t.rank ? (t.rank === 1 ? '<span class="badge ok">1위</span>' : t.rank + '위') : '-') + '</td></tr>';
+        }).join('') + '<tr style="background:#f7fafb"><td><b>반 전체</b></td><td>' + sum('size') + '</td><td><b>' + r2(sum('memSum')) + '</b></td><td>' + sum('memN') + '</td><td><b>' + r2(sum('presSum')) + '</b></td><td>' + sum('presN') + '</td><td colspan="6"></td></tr></tbody></table></div>';
+    });
+    h += '</div>';
+    // ② 학생별 (학번순)
+    const stu = R.students.filter(function (s) { return inCls(s) && (!q || s.name.toLowerCase().indexOf(q) >= 0 || s.sid.indexOf(q) >= 0); });
+    h += '<div class="card"><h3>② 학생별 받은 점수 (학번순)</h3><p class="small muted">조원이 준 점수(1~3점)를 모두 더한 값이에요. "받은 평가 수"가 조원 수−1보다 적으면 노란 표시가 떠요(아직 평가하지 않은 조원이 있다는 뜻).</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>학번</th><th>반</th><th>조</th><th>이름</th><th>받은 평가 수</th><th>합계</th><th>평균</th><th>3점</th><th>2점</th><th>1점</th><th>확인</th></tr></thead><tbody>' +
+      (stu.length ? stu.map(function (s) {
+        const flags = [];
+        if (!s.responded) flags.push('<span class="badge">미응답</span>');
+        if (s.n < s.expected) flags.push('<span class="badge warn">평가 부족</span>');
+        if (s.min != null && s.min <= 1) flags.push('<span class="badge bad">최하점 받음</span>');
+        return '<tr><td>' + esc(s.sid || '-') + '</td><td>' + esc(s.cls) + '</td><td>' + esc(s.no) + '</td><td><b>' + esc(s.name) + '</b></td><td>' + s.n + ' / ' + s.expected + '</td><td><b>' + (s.n ? r2(s.sum) : '-') + '</b></td><td>' + fmt(s.avg) + '</td><td>' + (s.dist[3] || 0) + '</td><td>' + (s.dist[2] || 0) + '</td><td>' + (s.dist[1] || 0) + '</td><td>' + flags.join(' ') + '</td></tr>';
+      }).join('') : '<tr><td colspan="11" class="muted">조건에 맞는 학생이 없어요.</td></tr>') + '</tbody></table></div></div>';
+    // ③ 미응답 · 최하점 사유 · 발표 의견
+    const nr = R.notResponded.filter(inCls);
+    h += '<div class="card"><h3>③ 확인할 내용</h3>' +
+      '<details' + (nr.length ? ' open' : '') + '><summary><b>설문에 응답하지 않은 학생 ' + nr.length + '명</b></summary><p class="small">' + (nr.length ? esc(nr.map(function (s) { return s.cls + '반 ' + s.no + '조 ' + s.name + '(' + (s.sid || '학번 없음') + ')'; }).join(', ')) : '모두 응답했어요.') + '</p></details>';
+    const lr = R.lowReasons.filter(inCls);
+    h += '<details><summary><b>최하점 사유 ' + lr.length + '건</b> <span class="small muted">(교사만 볼 수 있어요)</span></summary>' + (lr.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>평가한 학생</th><th>최하점을 준 대상</th><th>사유</th></tr></thead><tbody>' + lr.map(function (x) { return '<tr><td>' + esc(x.cls) + '반 ' + esc(x.no) + '조 ' + esc(x.name) + '</td><td>' + esc(x.targets.join(', ') || '-') + '</td><td>' + esc(x.reason) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="small">적힌 사유가 없어요.</p>') + '</details>';
+    h += '<details><summary><b>발표 의견 (잘한 점 · 보완할 점)</b> <span class="small muted">조를 눌러 펼치세요</span></summary>' + teams.map(function (t) {
+      return '<details style="margin:6px 0 6px 14px"><summary>' + esc(t.cls) + '반 ' + esc(t.no) + '조 <span class="small muted">(의견 ' + t.comments.length + '개)</span></summary>' + (t.comments.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>평가한 조</th><th>잘한 점</th><th>보완할 점</th></tr></thead><tbody>' + t.comments.map(function (c) { return '<tr><td>' + esc(c.fromNo) + '조</td><td>' + esc(c.good) + '</td><td>' + esc(c.improve) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="small muted">의견이 없어요.</p>') + '</details>';
+    }).join('') + '</details></div>';
+    $('#pftables').innerHTML = h;
+  }
+  const r2 = function (x) { return Math.round(x * 100) / 100; };
+  const pfSave = guard(async function () {
+    const R = A.pf && A.pf.res; if (!R || !R.pairs.length) return toast('저장할 조원 평가가 없어요.', 'err');
+    if (!confirm('채점표의 "동료평가 원점수"를 이 파일 기준(받은 점수의 평균)으로 바꿉니다.\n이전에 가져온 원점수는 새 값으로 바뀌고, 입력해 둔 환산 점수는 유지돼요.\n계속할까요?')) return;
+    const res = await call('importPeer', { rows: R.pairs.map(function (p) { return { evaluator: p.evaluator, target: p.target, cls: '', scores: [p.score] }; }), keyType: 'sid', excludeSelf: false });
+    toast(res.students + '명의 원점수를 채점표에 저장했어요.', 'ok');
+  });
+  function pfCsv(kind) {
+    const R = A.pf && A.pf.res; if (!R) return;
+    if (kind === 's') return PJ.downloadCsv('동료평가_학생별.csv', [['학번', '반', '조', '이름', '받은 평가 수', '합계', '평균', '3점', '2점', '1점']].concat(R.students.map(function (s) { return [s.sid, s.cls, s.no, s.name, s.n, s.n ? r2(s.sum) : '', s.avg == null ? '' : s.avg, s.dist[3] || 0, s.dist[2] || 0, s.dist[1] || 0]; })));
+    if (kind === 't') return PJ.downloadCsv('동료평가_반별_조별합계.csv', [['반', '조', '인원', '조원평가 합계', '조원평가 건수', '발표평가 합계', '발표평가 건수', '발표 건당 평균(16점)'].concat(PeerCalc.ITEMS.map(function (it) { return it.label + ' 평균(4점)'; })).concat(['순위'])].concat(R.teams.map(function (t) { return [t.cls, t.no, t.size, t.memSum, t.memN, t.presSum, t.presN, t.presAvg == null ? '' : t.presAvg].concat(t.itemAvg.map(function (v) { return v == null ? '' : v; })).concat([t.rank || '']); })));
+    if (kind === 'c') return PJ.downloadCsv('동료평가_발표의견.csv', [['평가받은 반', '평가받은 조', '평가한 조', '잘한 점', '보완할 점']].concat(R.comments.map(function (c) { return [c.cls, c.no, c.fromNo, c.good, c.improve]; })));
+  }
+  function peerLegacyHtml() {
+    return '<p class="small">엑셀(.xlsx)·CSV 파일을 올리면 <b>어느 열이 평가자 / 평가받는 학생 / 점수인지</b> 고르는 화면이 나와요. 한 줄이 "한 사람이 한 사람을 평가한 기록"인 형태를 기준으로 하며, 학생별 점수 평균을 구해 <b>원점수</b>로 저장합니다. 20점 만점으로의 <b>환산은 하지 않아요</b>(기준이 정해지면 채점 탭에서 입력).</p>' +
+      '<input type="file" id="pfile" accept=".csv,.tsv,.txt,.xlsx,.xls"> <details style="display:inline-block"><summary>붙여넣기</summary><textarea id="ppaste" placeholder="표를 복사해서 붙여넣기"></textarea><button class="btn ghost sm" data-act="pparse-paste">확인</button></details><div id="pmap"></div><div id="pres"></div>';
   }
   function peerMap(rows) {
     if (rows.length < 2) { $('#pmap').innerHTML = '<div class="banner bad">데이터 줄이 부족해요.</div>'; return; }
@@ -440,6 +529,11 @@
     if (act === 'fb-reset') { const f = A.sess.fb; $('#fb_overall').value = f.auto.overall; $('#fb_project').value = f.auto.comment; toast('자동 초안으로 되돌렸어요. 저장을 눌러야 반영돼요.', 'ok'); return; }
     if (act === 'save-team') return saveTeam();
     if (act === 'psend') return peerSend();
+    if (act === 'pf-paste') { const v = $('#pfpaste').value; if (!v.trim()) return; return guard(pfLoad)(PJ.parseTable(v)); }
+    if (act === 'pf-save') return pfSave();
+    if (act === 'pf-csv-s') return pfCsv('s');
+    if (act === 'pf-csv-t') return pfCsv('t');
+    if (act === 'pf-csv-c') return pfCsv('c');
     if (act === 'rparse-paste') { const v = $('#rpaste').value; if (!v.trim()) return; return previewRoster(PJ.parseTable(v)); }
     if (act === 'iparse-paste') { const v = $('#ipaste').value; if (!v.trim()) return; return guard(sendIds)(PJ.parseTable(v)); }
     if (act === 'pparse-paste') { const v = $('#ppaste').value; if (!v.trim()) return; return peerMap(PJ.parseTable(v)); }
@@ -469,6 +563,9 @@
     if (e.target.name && e.target.name.indexOf('lv_') === 0) { $$('.lv', e.target.closest('.vs')).forEach(function (l) { l.classList.toggle('sel', l.contains(e.target)); }); return; }
     if (e.target.id === 'rfile' && e.target.files[0]) return guard(async function () { previewRoster(await PJ.readTableFile(e.target.files[0])); })();
     if (e.target.id === 'ifile' && e.target.files[0]) return guard(async function () { await sendIds(await PJ.readTableFile(e.target.files[0])); })();
+    if (e.target.id === 'pffile' && e.target.files[0]) return guard(async function () { await pfLoad(await PJ.readTableFile(e.target.files[0])); })();
+    if (/^pf_(self|own|last)$/.test(e.target.id)) return pfRun();
+    if (e.target.id === 'pfcls' && A.pf) { A.pf.cls = e.target.value; return pfTables(); }
     if (e.target.id === 'pfile' && e.target.files[0]) return guard(async function () { peerMap(await PJ.readTableFile(e.target.files[0])); })();
   }
 
