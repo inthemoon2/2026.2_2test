@@ -14,7 +14,15 @@
   };
   const locked = function () { return S.viewOnly || !!(S.st && S.st.locked); };
   // 발표 자료(afterSubmit) 칸은 반대로: 활동지를 제출한 뒤에만 열린다
-  const fieldLocked = function (f) { return f && f.afterSubmit ? (S.viewOnly || !(S.st && S.st.locked)) : locked(); };
+  const fieldLocked = function (f) { return f && f.afterSubmit ? (S.viewOnly || !(S.st && S.st.locked)) : (locked() || !roleOk(f)); };
+  // 내 역할로 쓸 수 있는 칸인가: 문제 정의(p1)·조원별 칸·발표 자료는 모두 가능, 그 밖은 f.by 또는 페이지 담당 역할만 (서버도 같은 규칙으로 막음)
+  function myRoles() { const me = S.st && S.st.members.filter(function (m) { return m.name === S.me; })[0]; return me ? me.roles : []; }
+  function fieldNeed(f) {
+    if (!f || f.perMember || f.afterSubmit) return [];
+    const pg = S.schema.pages.filter(function (x) { return x.id === f.page; })[0];
+    return !pg || pg.open ? [] : (f.by || pg.owners || []);
+  }
+  function roleOk(f) { const need = fieldNeed(f); return !need.length || myRoles().some(function (r) { return need.indexOf(r) >= 0; }); }
   const pageOf = function (id) { return S.schema.pages.filter(function (p) { return p.id === id; })[0]; };
 
   function missingList() {
@@ -210,8 +218,8 @@
       '<p>이 공간은 <b>우리 조 모두가 함께</b> 쓰는 하나의 프로젝트예요. 글을 쓰면 몇 초 안에 <b>자동으로 저장</b>되고, 조원이 고친 내용도 곧 화면에 나타납니다. 같은 칸을 동시에 고치면 충돌 안내가 뜨니 먼저 상의해요.</p>' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th><th>역할</th></tr></thead><tbody>' + roleRows + '</tbody></table></div></div>' +
       schedHtml() +
-      '<div class="card"><h2>진행 단계</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>단계</th><th>주로 맡는 역할</th><th>작성 진행률</th></tr></thead><tbody>' + pages + '</tbody></table></div>' +
-      '<p class="small muted">역할은 "주로 맡는" 기준일 뿐, 모든 조원이 어느 페이지든 함께 쓰고 고칠 수 있어요. (※ 마지막 페이지의 "나의 기여" 칸은 본인만 쓸 수 있어요.)</p></div>' +
+      '<div class="card"><h2>진행 단계</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>단계</th><th>담당 역할</th><th>작성 진행률</th></tr></thead><tbody>' + pages + '</tbody></table></div>' +
+      '<p class="small muted"><b>내 역할의 페이지만 쓸 수 있어요.</b> 다른 역할의 페이지는 읽기만 가능해요. (1. 문제 정의는 모든 조원이 함께 쓰고, 6-1 "나의 기여"는 본인 칸만 써요. 2·3단계의 "(팀장)" 점검 칸은 팀장만 써요.)</p></div>' +
       '<div class="card"><h2>평가 기준 미리 보기</h2><p class="small muted">아래 기준에 따라 선생님이 평가합니다. 각 단계를 쓸 때 기준을 떠올려 보세요.</p>' + rub +
       '<details><summary>' + esc(r5.name) + ' (' + r5.max + '점) — 개인별</summary>' + r5.levels.map(function (l) { return '<p class="small"><b>' + l.score + '점</b> ' + esc(l.text) + '</p>'; }).join('') + '</details></div>';
   }
@@ -229,8 +237,11 @@
     const mine = (S.st.members.filter(function (m) { return m.name === S.me; })[0] || { roles: [] }).roles;
     let h = (S.st.locked ? lockedBanner() : '') +
       '<div class="card"><h2>' + pg.no + '. ' + esc(pg.title) + '</h2><p>' + esc(pg.intro || '') + '</p>' +
-      ((pg.owners || []).length ? '<p class="small muted">주로 맡는 역할: ' + pg.owners.map(function (o) { return '<span class="chip">' + esc(o) + '</span>' + (mine.indexOf(o) >= 0 ? ' <span class="badge brand">내 역할</span>' : ''); }).join(' ') + '</p>' : '') +
+      ((pg.owners || []).length ? '<p class="small muted">담당 역할: ' + pg.owners.map(function (o) { return '<span class="chip">' + esc(o) + '</span>' + (mine.indexOf(o) >= 0 ? ' <span class="badge brand">내 역할</span>' : ''); }).join(' ') + '</p>' : '') +
       '</div>';
+    if (!S.viewOnly && !pg.open && (pg.owners || []).length && !myRoles().some(function (r) { return pg.owners.indexOf(r) >= 0; })) {
+      h += '<div class="banner info"><b>이 페이지는 ' + pg.owners.map(esc).join('·') + ' 담당만 쓸 수 있어요.</b> 내용은 볼 수 있지만 고칠 수는 없어요.</div>';
+    }
     const isLast = pg.id === S.schema.pages[S.schema.pages.length - 1].id;
     let tailAt = -1; pg.sections.forEach(function (sc, i) { if (!sc.fields.some(function (f) { return f.afterSubmit; })) tailAt = i; });
     pg.sections.forEach(function (sc, i) {
@@ -270,7 +281,8 @@
     const dis = ro ? ' disabled' : '';
     const label = sub ? esc(name) + (name === S.me ? ' (나)' : '') : esc(f.label) + (f.req ? ' <span class="badge warn">필수</span>' : '');
     const lab = '<label class="f" for="f_' + esc(id) + '">' + label + '</label>';
-    const hint = !sub && f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '';
+    const roleNote = !S.viewOnly && !f.perMember && !f.afterSubmit && !roleOk(f) ? '<div class="hint">🔒 ' + fieldNeed(f).map(esc).join('·') + ' 담당만 쓸 수 있어요.</div>' : '';
+    const hint = (!sub && f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + roleNote;
     let ctl = '';
     switch (f.type) {
       case 'textarea': ctl = '<textarea id="f_' + esc(id) + '" data-fid="' + esc(id) + '" placeholder="' + esc(f.ph || '') + '"' + dis + '>' + esc(v) + '</textarea><div class="cnt" data-cnt="' + esc(id) + '"></div>'; break;

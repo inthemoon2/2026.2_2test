@@ -17,7 +17,11 @@
       <li>시간이 끝나면 <b>자동으로 제출</b>돼요. 끝나기 전에 다 썼다면 직접 제출해도 돼요.</li>
       <li>제출하면 답안이 <b>안전하게 저장</b>되고, 내 답안을 <b>PDF로 저장</b>할 수 있어요. 채점은 선생님이 따로 진행해요.</li>
     </ul>
-    <div class="row" style="margin-top:18px">
+    <div style="margin-top:18px">
+      <label for="startPw" style="display:block;font-weight:700;margin-bottom:6px">시작 비밀번호 <span class="sub" style="font-weight:400">(선생님이 알려 줘요)</span></label>
+      <input type="text" id="startPw" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="비밀번호를 입력하세요" style="max-width:320px">
+    </div>
+    <div class="row" style="margin-top:12px">
       <button class="btn" id="startBtn">시작하기</button>
     </div>
     <div id="introMsg"></div>
@@ -135,13 +139,17 @@ function showIntro() {
   msg('#introMsg', '');
   show('intro');
 }
+$('#startPw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#startBtn').click(); });
 $('#startBtn').onclick = async () => {
+  const pw = $('#startPw').value.trim();
+  if (!pw) { msg('#introMsg', '선생님이 알려 준 시작 비밀번호를 먼저 입력해 주세요.'); return $('#startPw').focus(); }
   $('#startBtn').disabled = true;
   msg('#introMsg', '시작을 준비하고 있어요…', 'info');
   await new Promise(res => setTimeout(res, Math.random() * 2500)); // 여러 명이 동시에 누르면 서버가 막히지 않도록 살짝 분산
-  const r = await sapi('start');
+  const r = await sapi('start', { pw });
   $('#startBtn').disabled = false;
-  if (!r.ok) return msg('#introMsg', r.error);
+  if (!r.ok) { if (/비밀번호/.test(r.error || '')) $('#startPw').select(); return msg('#introMsg', r.error); }
+  $('#startPw').value = '';
   applyState(r);
 };
 

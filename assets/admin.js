@@ -28,7 +28,7 @@
   async function boot() {
     if (!A.token) return renderLogin();
     try { A.schema = A.schema || await api('schema'); await loadOverview(); } catch (e) { if (e.code === 'BAD_TOKEN' || e.code === 'EXPIRED') return logout(e.message); app.innerHTML = '<div class="wrap"><div class="banner bad">' + esc(e.message) + '</div></div>'; return; }
-    const tabs = [['overview', '진행 현황'], ['sess', '차시별 점검'], ['roster', '명단 · 비밀번호'], ['score', '채점 · 세특 재료'], ['table', '채점표'], ['peer', '동료평가 가져오기'], ['und', '🧭 이해도 점검'], ['settings', '설정']];
+    const tabs = [['overview', '진행 현황'], ['sess', '차시별 점검'], ['score', '채점 · 세특 재료'], ['peer', '동료평가 가져오기'], ['und', '🧭 이해도 점검'], ['table', '채점표'], ['roster', '명단 · 비밀번호'], ['settings', '설정']];
     app.innerHTML = '<header class="top"><div class="wrap"><b>관리자 · 사회문제 해결 기계학습 프로젝트</b><span class="grow"></span><a class="btn sm" href="index.html">학생 화면</a><button class="btn sm" id="lo">로그아웃</button></div></header>' +
       '<nav class="nav" id="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav><main class="wrap wide" id="main"></main>';
     $('#lo').onclick = function () { logout(''); };
@@ -59,7 +59,7 @@
       else if (t === 'score') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = scoreShellHtml(); if (A.team) loadTeam(A.team.team ? A.team.team.tid : A.team); }
       else if (t === 'table') { main.innerHTML = '<p class="muted">채점표를 불러오는 중…</p>'; const r = await call('scoreTable'); if (my !== A.nav) return; A.table = r; main.innerHTML = tableHtml(); }
       else if (t === 'peer') { main.innerHTML = peerHtml(); pfInit(); }
-      else if (t === 'und') main.innerHTML = '<iframe src="und-admin.html?v=20261202" title="이해도 점검 관리" style="width:100%;height:calc(100vh - 150px);min-height:620px;border:0;background:transparent"></iframe>';
+      else if (t === 'und') main.innerHTML = '<iframe src="und-admin.html?v=20261204" title="이해도 점검 관리" style="width:100%;height:calc(100vh - 150px);min-height:620px;border:0;background:transparent"></iframe>';
       else if (t === 'settings') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = settingsHtml(); }
     } catch (e) { toast(e.message, 'err'); }
   }
