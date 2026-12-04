@@ -423,7 +423,12 @@ function teamById_(tid) {
   if (!t) throw fail_('NO_TEAM', '조 정보를 찾을 수 없습니다.');
   return t;
 }
-function membersOf_(tid) { return readAll_('students').filter(function (r) { return r['팀ID'] === tid; }); }
+/* 학생 목록 정렬 기준: 반 → 조 → 학번(숫자, 빠른 순) → 이름. 학번이 없는 학생은 그 조의 맨 뒤 */
+function sidNum_(v) { const n = Number(String(v == null ? '' : v).replace(/\D/g, '')); return n > 0 ? n : 1e15; }
+function sortStudents_(a, b) {
+  return (Number(a['반']) - Number(b['반'])) || (Number(a['조']) - Number(b['조'])) || (sidNum_(a['학번']) - sidNum_(b['학번'])) || String(a['이름']).localeCompare(String(b['이름']), 'ko');
+}
+function membersOf_(tid) { return readAll_('students').filter(function (r) { return r['팀ID'] === tid; }).sort(sortStudents_); }
 function contentOf_(tid) {
   const m = {};
   readAll_('content').forEach(function (r) {
@@ -984,12 +989,30 @@ function virtualScore_(content, files) {
   return out;
 }
 
+const VS_AUTO_NOTE = '가상 채점 자동 적용 (교사 확인 전)';
+/* 제출이 끝난 조에서 교사가 아직 저장하지 않은 평가요소에 가상 점수를 채울 값을 만든다 (이미 저장한 점수는 건드리지 않음).
+ * cur: 그 조의 저장된 점수(teamScores_ 한 칸, 없으면 null). 반환: { upd, n, kept } — upd 가 비어 있으면 적용할 것이 없음 */
+function virtualFill_(t, vs, cur, at) {
+  const r = { upd: {}, n: 0, kept: 0 };
+  if (t['상태'] !== '제출완료') return r;
+  ELEMS.forEach(function (e) {
+    if (cur && cur[e].score !== null && !isNaN(cur[e].score)) { r.kept++; return; }
+    const sc = vs[e].score;
+    if (allowed_(e).indexOf(sc) < 0) return;
+    r.upd[ELEM_COL[e]] = sc; r.upd[ELEM_COL[e] + '_사유'] = VS_AUTO_NOTE; r.n++;
+  });
+  if (r.n) r.upd['채점일시'] = at;
+  return r;
+}
+
 function runVirtualAll_() {
   const teams = readAll_('teams'), contents = {}, filesBy = {}, at = now_(), rows = [];
   readAll_('content').forEach(function (r) { (contents[r['팀ID']] = contents[r['팀ID']] || {})[r['필드']] = { val: String(r['값']), v: Number(r['버전']) || 0 }; });
   readAll_('files').forEach(function (r) { if (r['사용'] === 'Y') { (filesBy[r['팀ID']] = filesBy[r['팀ID']] || {})[r['필드']] = { name: r['파일명'], meta: (function () { try { return JSON.parse(r['메타'] || '{}'); } catch (e) { return {}; } })() }; } });
+  const vsBy = {};
   teams.forEach(function (t) {
     const vs = virtualScore_(contents[t['팀ID']] || {}, filesBy[t['팀ID']] || {});
+    vsBy[t['팀ID']] = vs;
     ELEMS.forEach(function (e) {
       const o = vs[e];
       rows.push({
@@ -1001,7 +1024,26 @@ function runVirtualAll_() {
     });
   });
   rewrite_('virtual', rows);
-  return { teams: teams.length, at: at };
+  // 가상 채점은 '제안'이라 시트에만 남지만, 채점표는 조 점수(조채점)로 계산한다. 그래서 제출이 끝난 조 중
+  // 교사가 아직 점수를 저장하지 않은 평가요소에만 가상 점수를 채워 넣어 채점표에 바로 나타나게 한다.
+  // 교사가 이미 저장한 점수는 절대 바꾸지 않는다. (나중에 조별 화면에서 얼마든지 고칠 수 있다)
+  const res = { teams: teams.length, at: at, applied: 0, appliedTeams: 0, kept: 0, notSubmitted: 0 };
+  withLock_(function () {
+    const tmap = teamScores_();
+    teams.forEach(function (t) {
+      const tid = t['팀ID'], cur = tmap[tid] || null;
+      if (t['상태'] !== '제출완료') { res.notSubmitted++; return; }
+      const f = virtualFill_(t, vsBy[tid], cur, at);
+      res.kept += f.kept;
+      if (!f.n) return;
+      res.applied += f.n; res.appliedTeams++;
+      if (cur) writeRow_('tscore', cur._row, f.upd);
+      else appendObj_('tscore', Object.assign({ 팀ID: tid, 반: t['반'], 조: t['조'] }, f.upd));
+    });
+    refreshView_();
+    log_('관리자', '전체 가상 채점', res.appliedTeams + '개 조에 ' + res.applied + '개 요소 적용');
+  });
+  return res;
 }
 
 /* ════════════════ 5-B. 차시별 점검 · 마감 · 피드백 ════════════════ */
@@ -1051,7 +1093,7 @@ function getReportLink_(p, auth) {
 /* ---- 관리자: 차시별 점검 자료 ---- */
 function adminSessions_() {
   const st = settings_(), d = deadlineInfo_(st);
-  const teams = readAll_('teams').sort(sortTeams_), students = readAll_('students');
+  const teams = readAll_('teams').sort(sortTeams_), students = readAll_('students').sort(sortStudents_);
   const contents = {}, recs = {}, tchk = {}, fbs = {};
   readAll_('content').forEach(function (r) { (contents[r['팀ID']] = contents[r['팀ID']] || {})[r['필드']] = { val: String(r['값']) }; });
   readAll_('checks').forEach(function (r) { recs[r['팀ID'] + '|' + r['차시'] + '|' + r['이름']] = r; });
@@ -1241,7 +1283,7 @@ function sortTeams_(a, b) { return (Number(a['반']) - Number(b['반'])) || (Num
 function adminOverview_(p) {
   let st = settings_();
   if (p.siteUrl && !st.siteUrl && /^https?:\/\/\S+$/i.test(p.siteUrl)) { setSetting_('siteUrl', String(p.siteUrl).replace(/\/+$/, '')); st = settings_(); }
-  const students = readAll_('students'), scored = {};
+  const students = readAll_('students').sort(sortStudents_), scored = {};
   const tlist = readAll_('teams'), online = presenceMany_(tlist.map(function (t) { return t['팀ID']; })), dl = deadlineInfo_(st);
   const pptSet = {};
   readAll_('content').forEach(function (r) { if ((r['필드'] === 'ppt_file' || r['필드'] === 'ppt_link') && String(r['값']).trim()) pptSet[String(r['팀ID'])] = true; });
@@ -1350,7 +1392,7 @@ function setStudent_(p) {
 
 function issuePasswords_(p) {
   return withLock_(function () {
-    const teams = readAll_('teams').sort(sortTeams_), students = readAll_('students'), out = [];
+    const teams = readAll_('teams').sort(sortTeams_), students = readAll_('students').sort(sortStudents_), out = [];
     const pick = Array.isArray(p.tids) && p.tids.length ? p.tids : null;
     teams.forEach(function (t) {
       if (pick ? pick.indexOf(t['팀ID']) < 0 : (p.scope !== 'all' && t['비번해시'])) return;
@@ -1376,8 +1418,8 @@ function reopenTeam_(p) {
 /* ---- 채점 ---- */
 function allowed_(e) { return RUBRIC[e].levels.map(function (l) { return l.score; }); }
 
-function effective_(ss, tsc, base) {
-  const out = { absent: !!(ss && String(ss['결석']) === 'Y'), E: {}, adj: {}, total: null, complete: false, adjusted: false, peer: null };
+function effective_(ss, tsc, base, ded) {
+  const out = { ded: 0, absent: !!(ss && String(ss['결석']) === 'Y'), E: {}, adj: {}, total: null, complete: false, adjusted: false, peer: null };
   if (out.absent) { out.total = base; out.complete = true; return out; }
   let sum = 0, missing = false;
   ELEMS.forEach(function (e) {
@@ -1389,6 +1431,8 @@ function effective_(ss, tsc, base) {
   });
   const peer = ss && ss['동료환산'] !== '' && ss['동료환산'] !== undefined ? Number(ss['동료환산']) : null;
   if (peer !== null && !isNaN(peer)) { sum += peer; out.peer = peer; } else missing = true;
+  // 이해도 점검에서 깎인 점수만큼 개인 점수에서 다시 뺀다 (0점 아래로는 내려가지 않음)
+  if (ded > 0) { out.ded = ded; sum = Math.max(0, Math.round((sum - ded) * 10) / 10); }
   out.total = sum; out.complete = !missing;
   return out;
 }
@@ -1405,17 +1449,17 @@ function teamScores_() {
 function emptyTsc_() { const o = {}; ELEMS.forEach(function (e) { o[e] = { score: null, reason: '' }; }); return o; }
 
 function refreshView_() {
-  const tmap = teamScores_(), base = baseScore_(), teams = {}, ss = {};
+  const tmap = teamScores_(), base = baseScore_(), teams = {}, ss = {}, dmap = typeof und_deductions_ === 'function' ? und_deductions_() : {};
   readAll_('teams').forEach(function (t) { teams[t['팀ID']] = t; });
   readAll_('sscore').forEach(function (r) { ss[r['팀ID'] + '|' + r['이름']] = r; });
-  const stud = readAll_('students').sort(function (a, b) { return (Number(a['반']) - Number(b['반'])) || (Number(a['조']) - Number(b['조'])); });
+  const stud = readAll_('students').sort(sortStudents_);
   const rows = stud.map(function (s) {
-    const s2 = ss[s['팀ID'] + '|' + s['이름']] || null, eff = effective_(s2, tmap[s['팀ID']] || emptyTsc_(), base);
+    const s2 = ss[s['팀ID'] + '|' + s['이름']] || null, eff = effective_(s2, tmap[s['팀ID']] || emptyTsc_(), base, dmap[String(s['학번'])] || 0);
     return {
       반: s['반'], 조: s['조'], 분야: teams[s['팀ID']] ? teams[s['팀ID']]['분야'] : '', 학번: s['학번'], 이름: s['이름'], 역할: s['역할'], 결석: eff.absent ? 'Y' : '',
       '기획안(20)': eff.E.E1 == null ? '' : eff.E.E1, '전처리(20)': eff.E.E2 == null ? '' : eff.E.E2, '모델생성(20)': eff.E.E3 == null ? '' : eff.E.E3, '모델평가(20)': eff.E.E4 == null ? '' : eff.E.E4,
       '동료평가 원점수': s2 ? s2['동료원점수'] : '', '동료평가 환산(20)': eff.peer == null ? '' : eff.peer,
-      합계: eff.total == null ? '' : eff.total, 개인조정: eff.adjusted ? 'Y' : '', '조정 사유': s2 ? s2['조정사유'] : '',
+      합계: eff.total == null ? '' : eff.total, 개인조정: (eff.adjusted || eff.ded > 0) ? 'Y' : '', '조정 사유': [s2 ? s2['조정사유'] : '', eff.ded > 0 ? '이해도 점검 −' + eff.ded + '점' : ''].filter(Boolean).join(' / '),
       상태: eff.absent ? '결석(기본점수)' : (eff.complete ? '완료' : '채점 중'),
     };
   });
@@ -1444,16 +1488,26 @@ function adminTeam_(p) {
     const s = stats[h['이름']] = stats[h['이름']] || { saves: 0, chars: 0, pages: {}, last: '' };
     s.saves++; s.chars += Math.max(0, Number(h['글자수변화']) || 0); s.pages[h['페이지']] = (s.pages[h['페이지']] || 0) + 1; s.last = h['일시'];
   });
-  const vs = virtualScore_(content, files), fv = function (id) { return content[id] ? String(content[id].val) : ''; };
+  const vs = virtualScore_(content, files);
+  // 조 화면을 열면 제출된 조의 미저장 평가요소에 가상 점수를 바로 적용해 둔다 → 교사는 다르게 줄 항목만 고치면 된다
+  const fill = virtualFill_(team, vs, tmap[tid] || null, now_());
+  if (fill.n) withLock_(function () {
+    if (tmap[tid]) writeRow_('tscore', tmap[tid]._row, fill.upd);
+    else appendObj_('tscore', Object.assign({ 팀ID: tid, 반: team['반'], 조: team['조'] }, fill.upd));
+    ELEMS.forEach(function (e) { if (fill.upd[ELEM_COL[e]] !== undefined) { tsc[e].score = fill.upd[ELEM_COL[e]]; tsc[e].reason = VS_AUTO_NOTE; } });
+    refreshView_(); log_('관리자', '가상 채점 자동 적용', tid);
+  });
+  const fv = function (id) { return content[id] ? String(content[id].val) : ''; };
   const sdgShort = [fv('sdg'), fv('sdg2')].filter(Boolean).map(function (x) { return x.replace(/^\d+\.\s*/, ''); }).join(', ');
   const facts = { sdg: sdgShort, mlType: fv('ml_type'), algos: fv('algos').split('|').filter(Boolean).join(', '), metric: fv('metric_value') };
+  const dmap = typeof und_deductions_ === 'function' ? und_deductions_() : {};
   const out = members.map(function (m) {
-    const nm = m['이름'], ss = ssMap[nm] || null, eff = effective_(ss, tsc, base), s = stats[nm] || { saves: 0, chars: 0, pages: {}, last: '' };
+    const nm = m['이름'], ss = ssMap[nm] || null, eff = effective_(ss, tsc, base, dmap[String(m['학번'])] || 0), s = stats[nm] || { saves: 0, chars: 0, pages: {}, last: '' };
     const doTxt = fv('contrib_do@' + nm), learnTxt = fv('contrib_learn@' + nm);
     return {
       name: nm, sid: m['학번'], roles: rolesOf_(m), memo: m['메모'], absent: eff.absent,
       adj: eff.adj, adjReason: ss ? ss['조정사유'] : '', peerRaw: ss ? ss['동료원점수'] : '', peerN: ss ? ss['동료응답수'] : '', peerScaled: ss && ss['동료환산'] !== '' ? Number(ss['동료환산']) : null,
-      eff: { E: eff.E, total: eff.total, complete: eff.complete, adjusted: eff.adjusted },
+      eff: { E: eff.E, total: eff.total, complete: eff.complete, adjusted: eff.adjusted, ded: eff.ded },
       stat: s, contribDo: doTxt, contribLearn: learnTxt,
       material: {
         facts: facts, flags: flagWords_(doTxt + ' ' + learnTxt + ' ' + facts.metric, st.schoolName),

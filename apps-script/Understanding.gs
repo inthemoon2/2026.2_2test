@@ -38,7 +38,10 @@ var U_DEFAULT_SETTINGS = [
   ['MINUTES_3', 50, '역할 3개 이상일 때 작성 시간(분)'],
   ['MAX_CHARS', 500, '문항당 최대 글자 수 (최소 글자 수 제한은 없음)'],
   ['GRACE_SEC', 90, '시간 종료 후 제출을 받아 주는 여유 시간(초)'],
-  ['LEAVE_PENALTY', 5, '시험 화면을 벗어날 때마다 깎는 점수 (0이면 감점 없이 기록만)'],
+  ['BAND_20', 85, '20점 구간: 충족 비율(%)이 이 값 이상이면 20점'],
+  ['BAND_16', 70, '16점 구간: 충족 비율(%)이 이 값 이상이면 16점'],
+  ['BAND_12', 55, '12점 구간: 충족 비율(%)이 이 값 이상이면 12점 (그 미만은 8점)'],
+  ['LEAVE_PENALTY', 4, '시험 화면을 벗어날 때마다 깎는 점수 (0이면 감점 없이 기록만)'],
   ['START_PW', '', '시작 비밀번호: 학생이 [시작하기]를 누르려면 이 비밀번호를 입력해야 해요. 비어 있으면 아무도 시작할 수 없어요.'],
   ['SHOW_RESULT', 'Y', '학생에게 채점 결과를 보여줄지 (Y/N)'],
   ['LANDING', 'und', '로그인 직후 첫 화면 (und = 내 역할 이해도 점검, home = 팀 홈)'],
@@ -166,8 +169,9 @@ function U_settings_() {
   try {
     U_table_(U_SH.SETTING).rows.forEach(function (r) { if (r['항목'] !== '' && r['값'] !== '') o[r['항목']] = r['값']; });
   } catch (e) { /* 설정 시트 없으면 기본값 */ }
-  ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY'].forEach(function (k) { o[k] = Number(o[k]); });
-  if (isNaN(o.LEAVE_PENALTY) || o.LEAVE_PENALTY < 0) o.LEAVE_PENALTY = 5;
+  ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'BAND_20', 'BAND_16', 'BAND_12'].forEach(function (k) { o[k] = Number(o[k]); });
+  if (isNaN(o.BAND_20) || isNaN(o.BAND_16) || isNaN(o.BAND_12) || !(o.BAND_20 > o.BAND_16 && o.BAND_16 > o.BAND_12 && o.BAND_12 > 0 && o.BAND_20 <= 100)) { o.BAND_20 = 85; o.BAND_16 = 70; o.BAND_12 = 55; }   // 잘못 입력되면 기본값
+  if (isNaN(o.LEAVE_PENALTY) || o.LEAVE_PENALTY < 0) o.LEAVE_PENALTY = 4;
   o.START_PW = String(o.START_PW == null ? '' : o.START_PW).trim();
   o.SHOW_RESULT = String(o.SHOW_RESULT).toUpperCase() === 'N' ? 'N' : 'Y';
   o.LANDING = String(o.LANDING).toLowerCase() === 'home' ? 'home' : 'und';
@@ -483,6 +487,8 @@ function U_finalizeOne_(sid) {
 
 /* ───────────────────────── 채점 ───────────────────────── */
 
+var U_lastAiErr_ = '';   // 이번 실행에서 Gemini 채점이 실패한 마지막 사유 (교사 화면에 보여 줌)
+
 function U_gradeStudent_(sid, force) {
   var st = U_student_(sid);
   if (!st) throw new Error('학번 없음');
@@ -500,7 +506,7 @@ function U_gradeStudent_(sid, force) {
 
   if (toAI.length) {
     var ai = null;
-    try { ai = U_gradeWithGemini_(toAI); } catch (e) { ai = null; }
+    try { ai = U_gradeWithGemini_(toAI); } catch (e) { ai = null; U_lastAiErr_ = String(e && e.message || e) === 'NO_KEYS' ? 'Gemini 키가 등록되어 있지 않아요 (설정·API 키에서 입력)' : String(e && e.message || e).slice(0, 200); }
     toAI.forEach(function (x) {
       var r = ai && ai[x.q.id];
       if (r && r.hits.length === x.q.rubric.length) results[x.q.id] = { hits: r.hits, feedback: r.feedback, mode: 'AI' };
@@ -515,6 +521,25 @@ function U_gradeStudent_(sid, force) {
     if (row) { a.sh.getRange(row._row, 7, 1, 5).setValues([[score, x.q.max, r.hits.map(function (h) { return h ? 'O' : 'X'; }).join(''), r.feedback, r.mode]]); a.sh.getRange(row._row, a.head.indexOf('교사조정') + 1).setValue(0); }
   });
   U_updateTotals_(sid, qs);
+  return todo.filter(function (x) { return results[x.q.id] && results[x.q.id].mode === '키워드'; }).length;   // AI 대신 키워드로 임시 채점된 문항 수
+}
+
+var U_BAND_MAX = 20;
+// 채점표용: 학번 → 이해도 점검에서 깎인 점수(20 − 최종 총점). 채점이 끝난 학생만. 복사·붙여넣기로 쓴 답을 이해하지 못한 것으로 보고 개인 점수에서 다시 뺀다.
+function und_deductions_() {
+  var out = {};
+  try {
+    U_table_(U_SH.SESSION).rows.forEach(function (r) {
+      if (r['상태'] === '진행중' || r['총점'] === '' || r['총점'] == null || isNaN(Number(r['총점']))) return;
+      out[String(r['학번'])] = Math.max(0, Math.round((U_BAND_MAX - Number(r['총점'])) * 10) / 10);
+    });
+  } catch (e) { /* 이해도 시트가 없으면 차감 없음 */ }
+  return out;
+}
+// 충족 비율(%) → 20/16/12/8점 (평가 기준표 단계). 기준 비율은 설정 BAND_20/16/12
+function U_bandScore_(pct, S) {
+  var p = Math.round(pct * 10) / 10;
+  return p >= S.BAND_20 ? 20 : (p >= S.BAND_16 ? 16 : (p >= S.BAND_12 ? 12 : 8));
 }
 
 function U_updateTotals_(sid, qs) {
@@ -526,9 +551,10 @@ function U_updateTotals_(sid, qs) {
   });
   var s = U_session_(sid);
   if (s && s.row['상태'] !== '진행중') {
-    var pen = (Number(s.row['이탈횟수']) || 0) * U_settings_().LEAVE_PENALTY;
-    var raw = Math.round(total * 10) / 10, fin = Math.max(0, Math.round((raw - pen) * 10) / 10);
-    U_setCells_(s.t.sh, s.t.head, s.row._row, { '원점수': raw, '감점': pen, '총점': fin, '만점': max, '채점상태': pending ? '대기' : (kw ? '임시(키워드)' : '완료') });
+    var S = U_settings_(), pen = (Number(s.row['이탈횟수']) || 0) * S.LEAVE_PENALTY;
+    // 문항별 충족 비율(교사 조정 포함)을 평가 기준 급간 20/16/12/8점으로 바꾼다. 채점이 덜 끝났으면 점수를 비워 둔다.
+    var raw = pending ? '' : U_bandScore_(max ? total / max * 100 : 0, S), fin = pending ? '' : Math.max(0, Math.round((raw - pen) * 10) / 10);
+    U_setCells_(s.t.sh, s.t.head, s.row._row, { '원점수': raw, '감점': pen, '총점': fin, '만점': U_BAND_MAX, '채점상태': pending ? '대기' : (kw ? '임시(키워드)' : '완료') });
   }
 }
 
@@ -649,7 +675,15 @@ function U_adminRoute_(a, req) { // 인증은 공유 앱의 관리자 토큰이 
     case 'adminRegrade':
       try { U_gradeStudent_(String(req.sid), true); } catch (e) { return { ok: false, error: '채점 실패: ' + e.message }; }
       return U_adminDetail_(req.sid);
-    case 'adminGradePending': var gn = U_gradePending_(200, req.cls); return { ok: true, n: gn, left: U_gradePending_.left || 0 };
+    case 'adminGradePending': var gn = U_gradePending_(200, req.cls); return { ok: true, n: gn, left: U_gradePending_.left || 0, temp: U_gradePending_.temp || 0, err: U_gradePending_.err || '' };
+    case 'adminRecalc': // 채점이 끝난 학생의 총점을 현재 급간 기준(20/16/12/8)으로 다시 계산 (Gemini는 다시 부르지 않음)
+      var t0 = Date.now(), done = 0, left = 0, ssn = U_table_(U_SH.SESSION).rows.filter(function (r) { return r['상태'] !== '진행중' && r['채점상태'] !== '대기' && r['채점상태'] !== ''; });
+      for (var ri = 0; ri < ssn.length; ri++) {
+        if (Date.now() - t0 > 200000) { left = ssn.length - ri; break; }
+        var rst = U_student_(String(ssn[ri]['학번'])); if (!rst) continue;
+        U_updateTotals_(rst.sid, U_questionsForRoles_(rst.roles)); done++;
+      }
+      return { ok: true, n: done, left: left };
     case 'adminExtend':
       return U_withLock_(function () {
         var s = U_session_(String(req.sid));
@@ -741,6 +775,11 @@ function U_adminMonitor_() {
   return { ok: true, rows: rows, serverNow: now };
 }
 
+// 목록 정렬: 반 → 조 → 학번(빠른 순) → 이름 (Code.gs 의 sortStudents_ 와 같은 기준, 키 이름만 다름)
+function sortStudents_function_(a, b) {
+  return (Number(a.cls) - Number(b.cls)) || (Number(a.team) - Number(b.team)) || (sidNum_(a.sid) - sidNum_(b.sid)) || String(a.name).localeCompare(String(b.name), 'ko');
+}
+
 function U_adminOverview_() {
   var S = U_settings_(), roster = U_table_(U_SH.ROSTER).rows, sess = {}, now = Date.now(), chars = {};
   U_table_(U_SH.ANSWER).rows.forEach(function (a) { var k = String(a['학번']).replace(/\s+/g, ''); chars[k] = (chars[k] || 0) + (Number(a['글자수']) || 0); });
@@ -756,6 +795,7 @@ function U_adminOverview_() {
       awayMs: s && s['이탈중시작(ms)'] !== '' ? Number(s['이탈중시작(ms)']) || 0 : 0, lastMs: s ? Number(s['마지막활동(ms)']) || 0 : 0, chars: chars[sid] || 0,
       leaves: s ? Number(s['이탈횟수']) || 0 : 0, leaveSec: s ? Number(s['이탈시간(초)']) || 0 : 0 };
   });
+  list.sort(sortStudents_function_);
   return { ok: true, list: list, serverNow: now };
 }
 
@@ -774,7 +814,12 @@ function U_adminExport_() {
   var sess = {};
   U_table_(U_SH.SESSION).rows.forEach(function (r) { sess[String(r['학번']).replace(/\s+/g, '')] = r; });
   var qmap = {}; U_questions_().forEach(function (q) { qmap[q.id] = q; });
-  var rows = U_table_(U_SH.ANSWER).rows.map(function (a) {
+  var qorder = {}; U_questions_().forEach(function (q, i) { qorder[q.id] = i; });
+  var arows = U_table_(U_SH.ANSWER).rows.slice().sort(function (x, y) {
+    var rx = byId[String(x['학번']).replace(/\s+/g, '')] || {}, ry = byId[String(y['학번']).replace(/\s+/g, '')] || {};
+    return (Number(rx['반']) - Number(ry['반'])) || (Number(rx['조']) - Number(ry['조'])) || (sidNum_(x['학번']) - sidNum_(y['학번'])) || ((qorder[x['문항ID']] || 0) - (qorder[y['문항ID']] || 0));
+  });
+  var rows = arows.map(function (a) {
     var sid = String(a['학번']).replace(/\s+/g, ''), r = byId[sid] || {}, s = sess[sid] || {};
     return [sid, r['반'], r['조'], r['이름'], a['역할'], a['문항ID'], (qmap[a['문항ID']] || {}).title || '', a['답안'], a['글자수'], a['점수'], a['만점'], a['피드백'], a['채점방식'], s['제출시각'] || '', s['상태'] || '', s['이탈횟수'] || 0, s['이탈시간(초)'] || 0, s['감점'] || 0, s['총점'] === undefined ? '' : s['총점']];
   });
@@ -792,16 +837,18 @@ function U_finalizeOverdue_() {
 
 // 교사가 [채점하기]를 눌렀을 때만 채점. cls를 주면 그 반만. 남은 인원도 알려 줌.
 function U_gradePending_(maxSeconds, cls) {
-  var t0 = Date.now(), done = 0;
+  var t0 = Date.now(), done = 0, temp = 0;
+  U_lastAiErr_ = ''; U_gradePending_.temp = 0; U_gradePending_.err = '';
   U_finalizeOverdue_();
   var rows = U_table_(U_SH.SESSION).rows.filter(function (r) { return r['상태'] !== '진행중' && (r['채점상태'] === '대기' || r['채점상태'] === '' || String(r['채점상태']).indexOf('임시') === 0); });
   if (cls) rows = rows.filter(function (r) { var st = U_student_(String(r['학번']).replace(/\s+/g, '')); return st && String(st.cls) === String(cls); });
   var i;
   for (i = 0; i < rows.length; i++) {
     if ((Date.now() - t0) / 1000 > maxSeconds) break;
-    try { U_gradeStudent_(String(rows[i]['학번']).replace(/\s+/g, ''), false); done++; } catch (e) { }
+    try { var kwN = U_gradeStudent_(String(rows[i]['학번']).replace(/\s+/g, ''), false); if (kwN > 0) temp++; else done++; }
+    catch (e) { U_lastAiErr_ = U_lastAiErr_ || ('채점 중 오류: ' + String(e && e.message || e).slice(0, 150)); }
   }
-  U_gradePending_.left = rows.length - i;
+  U_gradePending_.left = rows.length - i; U_gradePending_.temp = temp; U_gradePending_.err = U_lastAiErr_;
   return done;
 }
 function U_tick() { U_finalizeOverdue_(); } // 5분 트리거: 정리만 하고 자동 채점은 하지 않음
@@ -928,7 +975,7 @@ function und_actions_() {
     undLanding: { auth: 's', run: st(function (sid) { var s = U_student_(sid); return { landing: (U_settings_().LANDING !== 'home' && s && s.roles.length) ? 'und' : 'home' }; }) }
   };
   if (typeof peer_actions_ === 'function') { var pa = peer_actions_(); Object.keys(pa).forEach(function (k) { m[k] = pa[k]; }); }   // 동료평가 집계(Peer.gs)
-  ['adminOverview', 'adminMonitor', 'adminDetail', 'adminRegrade', 'adminGradePending', 'adminExtend', 'adminSetLeaves', 'adminClearAway',
+  ['adminOverview', 'adminMonitor', 'adminDetail', 'adminRegrade', 'adminGradePending', 'adminRecalc', 'adminExtend', 'adminSetLeaves', 'adminClearAway',
    'adminAdjustScore', 'adminReset', 'adminSettings', 'adminSaveSettings', 'adminSaveKeys', 'adminTestKeys', 'adminExport'].forEach(function (a) {
     m['und' + a.charAt(0).toUpperCase() + a.slice(1)] = { auth: 'a', run: ad(a) };
   });

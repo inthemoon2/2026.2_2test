@@ -58,7 +58,7 @@ $('#gradePending').onclick = async () => {
   btn.disabled = true; note('#statusMsg', '채점 중… (한 번에 약 3분까지 진행돼요. 창을 닫지 마세요)', 'info');
   const r = await adm('adminGradePending', { cls }, 330000);
   btn.disabled = false;
-  note('#statusMsg', r.ok ? `${r.n}명을 채점했어요.` + (r.left ? ` 아직 ${r.left}명이 남았어요. [채점하기]를 한 번 더 눌러 주세요.` : ' 모두 끝났어요.') : r.error, r.ok ? 'okm' : 'err'); loadStatus(true);
+  note('#statusMsg', r.ok ? `AI 채점 완료 ${r.n}명.` + (r.temp ? ` ⚠ ${r.temp}명은 AI 채점에 실패해 키워드 임시 채점 상태로 남았어요(채점 대기로 계속 표시됨). 사유: ${r.err || '알 수 없음'}. 원인을 해결한 뒤 [채점하기]를 다시 눌러 주세요.` : '') + (r.left ? ` 아직 ${r.left}명이 남았어요. [채점하기]를 한 번 더 눌러 주세요.` : (r.temp ? '' : ' 모두 끝났어요.')) : r.error, r.ok && !r.temp ? 'okm' : 'err'); loadStatus(true);
 };
 
 /* ───── 상세 ───── */
@@ -158,7 +158,7 @@ $('#mDetail').addEventListener('click', e => { if (e.target.id === 'mDetail') cl
 async function loadSettings() {
   const r = await adm('adminSettings');
   if (!r.ok) return;
-  ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => { $('#s_' + k).value = r.settings[k]; });
+  ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'BAND_20', 'BAND_16', 'BAND_12', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => { $('#s_' + k).value = r.settings[k]; });
   renderKeys(r.keys);
   if (r.version) $('#serverVer').textContent = '서버 버전 ' + r.version;
 }
@@ -166,9 +166,14 @@ function renderKeys(keys) {
   $('#keyList').replaceChildren(keys.length ? el('div', {}, el('b', {}, `등록된 키 ${keys.length}개`), ...keys.map(k => el('div', {}, `${k.id} — `, el('span', { class: 'chip ' + (k.status === '사용 가능' ? 'ok' : 'warn') }, k.status)))) : el('p', { class: 'sub' }, '등록된 키가 없어요.'));
 }
 $('#saveSettings').onclick = async () => {
-  const s = {}; ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => s[k] = $('#s_' + k).value);
+  const s = {}; ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'BAND_20', 'BAND_16', 'BAND_12', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => s[k] = $('#s_' + k).value);
   const r = await adm('adminSaveSettings', { settings: s });
   note('#settingsMsg', r.ok ? '저장했어요.' : r.error, r.ok ? 'okm' : 'err');
+};
+$('#recalc').onclick = async () => {
+  note('#settingsMsg', '다시 계산하는 중…', 'okm');
+  const r = await adm('adminRecalc');
+  note('#settingsMsg', r.ok ? `${r.n}명의 점수를 20/16/12/8점 기준으로 다시 계산했어요.` + (r.left ? ` (남은 ${r.left}명은 한 번 더 눌러 주세요)` : '') : r.error, r.ok ? 'okm' : 'err');
 };
 $('#saveKeys').onclick = async () => {
   const keys = $('#keysBox').value.split(/[\s,]+/).filter(k => k.length > 10);

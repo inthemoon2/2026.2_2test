@@ -190,7 +190,8 @@
     if (!o.teams.length) return '<div class="card">먼저 명단을 올려 주세요.</div>';
     const cur = A.team && A.team.team ? A.team.team.tid : '';
     return '<div class="card"><div class="row"><label class="f" for="tsel" style="margin:0">조 선택</label><select id="tsel" style="width:auto"><option value="">선택하세요</option>' + o.teams.map(function (t) { return '<option value="' + esc(t.tid) + '"' + (t.tid === cur ? ' selected' : '') + '>' + esc(t.cls) + '반 ' + esc(t.no) + '조 · ' + esc(t.field) + (t.status === '제출완료' ? ' (제출)' : '') + '</option>'; }).join('') + '</select>' +
-      '<button class="btn ghost sm" data-act="vall">전체 조 가상 채점을 시트에 기록</button></div>' +
+      '<button class="btn ghost sm" data-act="vall">전체 조 가상 채점 → 채점표에 반영</button></div>' +
+      '<p class="small muted">제출한 조 중 <b>아직 점수를 저장하지 않은 항목</b>에만 가상 점수를 채워 채점표에 나타냅니다. 이미 저장한 점수는 바뀌지 않고, 조를 골라 언제든 고칠 수 있어요.</p>' +
       '<p class="small muted">가상 채점은 <b>글의 형식·완성도</b>(글자 수, 필수 항목, 문제 유형과 모델·지표의 짝, 테스트 데이터 사용 여부 등)만 규칙으로 점검한 <b>제안</b>이에요. 내용이 정확한지는 판단하지 못하므로 최종 점수는 선생님이 정합니다.</p></div><div id="tdetail"></div>';
   }
   async function loadTeam(tid) {
@@ -209,7 +210,7 @@
         '<ul class="chk">' + v.checks.map(function (c) { return '<li class="' + (c.pass ? '' : 'no') + '">' + esc(c.label) + '<small>' + esc(c.detail) + '</small></li>'; }).join('') + '</ul>' +
         (v.flags.length ? '<div class="banner warn small">' + v.flags.map(function (f) { return '⚠ ' + esc(f); }).join('<br>') + '</div>' : '') +
         '<p class="small muted">산정 규칙: ' + esc(v.rule) + '</p>' +
-        '<div><b class="small">교사 채점</b> <button class="btn sm ghost" data-use="' + e + '" data-v="' + v.score + '">가상 점수 적용</button></div>' +
+        '<div><b class="small">교사 채점</b>' + ((ts.reason || '').indexOf('가상 채점 자동 적용') === 0 ? ' <span class="badge warn">가상 점수 자동 적용됨 — 다르면 바꾸고 저장</span>' : '') + ' <button class="btn sm ghost" data-use="' + e + '" data-v="' + v.score + '">가상 점수 적용</button></div>' +
         r.levels.map(function (l) { return '<label class="lv' + (ts.score === l.score ? ' sel' : '') + '"><input type="radio" name="lv_' + e + '" value="' + l.score + '"' + (ts.score === l.score ? ' checked' : '') + '><b>' + l.score + '점</b> <span class="small">' + esc(l.text) + '</span></label>'; }).join('') +
         '<label class="f small" for="rs_' + e + '">점수 사유 (선택, 시트에 기록)</label><input type="text" id="rs_' + e + '" value="' + esc(ts.reason || '') + '"></div>';
     });
@@ -224,7 +225,7 @@
           '<td><input type="checkbox" class="abs"' + (m.absent ? ' checked' : '') + ' aria-label="' + esc(m.name) + ' 결석"></td>' +
           '<td><input type="text" class="rsn" value="' + esc(m.adjReason || '') + '" style="min-width:140px"></td>' +
           '<td class="small">원점수 ' + esc(m.peerRaw === '' || m.peerRaw == null ? '-' : m.peerRaw) + (m.peerN ? ' (' + m.peerN + '건)' : '') + '<br>환산 <input type="number" class="peer" min="0" max="20" step="0.1" value="' + (m.peerScaled == null ? '' : m.peerScaled) + '" style="width:70px"></td>' +
-          '<td><b>' + (m.eff.total == null ? '-' : m.eff.total) + '</b><br><span class="badge ' + (m.absent ? 'bad' : m.eff.complete ? 'ok' : 'warn') + '">' + (m.absent ? '결석' : m.eff.complete ? '완료' : '채점 중') + '</span></td>' +
+          '<td><b>' + (m.eff.total == null ? '-' : m.eff.total) + '</b>' + (m.eff.ded > 0 ? '<br><span class="small" style="color:#b3261e">이해도 점검 −' + m.eff.ded + '점 반영</span>' : '') + '<br><span class="badge ' + (m.absent ? 'bad' : m.eff.complete ? 'ok' : 'warn') + '">' + (m.absent ? '결석' : m.eff.complete ? '완료' : '채점 중') + '</span></td>' +
           '<td><button class="btn sm" data-save-stu="' + i + '">저장</button></td></tr>';
       }).join('') + '</tbody></table></div></div>';
 
@@ -248,7 +249,7 @@
   }
   const saveTeam = guard(async function () {
     const tid = A.team.team.tid, scores = {};
-    A.schema.elems.forEach(function (e) { const r = $('input[name="lv_' + e + '"]:checked'); scores[e] = { score: r ? Number(r.value) : null, reason: $('#rs_' + e).value }; });
+    A.schema.elems.forEach(function (e) { const r = $('input[name="lv_' + e + '"]:checked'); let rs = $('#rs_' + e).value; if (rs.indexOf('가상 채점 자동 적용') === 0) rs = '가상 채점 기준 (교사 확인)'; scores[e] = { score: r ? Number(r.value) : null, reason: rs }; });
     await call('saveTeamScore', { tid: tid, scores: scores }); toast('조 점수를 저장했어요', 'ok'); await loadTeam(tid);
   });
   const saveStu = guard(async function (i) {
@@ -643,7 +644,7 @@
     })();
     if (act === 'pw-csv') return PJ.downloadCsv('조별_비밀번호.csv', [['반', '조', '분야', '비밀번호', '조원']].concat(A.lastPw.map(function (x) { return [x.cls, x.no, x.field, x.pw, x.members.join(', ')]; })));
     if (act === 'pw-print') { const s = $('#slips'); const w = document.createElement('div'); w.id = 'printArea'; w.innerHTML = s.innerHTML; document.body.appendChild(w); $$('body > :not(#printArea):not(script)').forEach(function (n) { n.dataset.hid = n.style.display || ' '; n.style.display = 'none'; }); window.print(); $$('[data-hid]').forEach(function (n) { n.style.display = n.dataset.hid === ' ' ? '' : n.dataset.hid; delete n.dataset.hid; }); w.remove(); return; }
-    if (act === 'vall') return guard(async function () { const r = await call('runVirtualAll'); toast(r.teams + '개 조의 가상 채점을 "가상채점" 시트에 기록했어요', 'ok'); })();
+    if (act === 'vall') return guard(async function () { const r = await call('runVirtualAll'); toast(r.teams + '개 조의 가상 채점을 기록했어요. 제출한 ' + r.appliedTeams + '개 조의 ' + r.applied + '개 항목을 채점표에 반영했어요' + (r.kept ? ' (이미 저장한 점수 ' + r.kept + '개는 그대로)' : '') + (r.notSubmitted ? ' · 미제출 ' + r.notSubmitted + '개 조는 제외' : ''), 'ok'); })();
     if (act === 'tcsv') return PJ.downloadCsv('채점표.csv', [A.table.headers].concat(A.table.rows.map(function (r) { return A.table.headers.map(function (h) { return r[h]; }); })));
     if (act === 'save-settings') return guard(async function () { const r = await call('saveSettings', { schoolName: $('#s_school').value, baseScore: $('#s_base').value, siteUrl: $('#s_url').value, session3At: $('#s_s3').value, pptDue: $('#s_pd').value, deadlineHours: $('#s_dh').value, deadlineLock: $('#s_dl').checked, leaderSubmit: $('#s_ls').checked }); A.ov.settings = r.settings; toast('저장했어요', 'ok'); })();
   }

@@ -66,6 +66,9 @@
         <div><label>문항당 최대 글자</label><input type="number" id="s_MAX_CHARS" min="50"></div>
         <div><label>종료 후 제출 허용(초)</label><input type="number" id="s_GRACE_SEC" min="0"></div>
         <div><label>화면 이탈 1회 감점(점)</label><input type="number" id="s_LEAVE_PENALTY" min="0"></div>
+        <div><label>20점 기준 (충족 %↑)</label><input type="number" id="s_BAND_20" min="1" max="100"></div>
+        <div><label>16점 기준 (충족 %↑)</label><input type="number" id="s_BAND_16" min="1" max="100"></div>
+        <div><label>12점 기준 (충족 %↑, 미만은 8점)</label><input type="number" id="s_BAND_12" min="1" max="100"></div>
         <div><label>시작 비밀번호 (학생용)</label><input type="text" id="s_START_PW" autocomplete="off" placeholder="비우면 아무도 시작 못 해요"></div>
         <div><label>학생에게 결과 공개</label><select id="s_SHOW_RESULT"><option value="Y">공개</option><option value="N">비공개</option></select></div>
         <div><label>로그인 직후 첫 화면</label><select id="s_LANDING"><option value="und">내 역할 이해도 점검</option><option value="home">팀 홈 (기존 화면)</option></select></div>
@@ -73,7 +76,7 @@
       <label style="margin-top:12px">Gemini 모델 이름</label>
       <input type="text" id="s_GEMINI_MODEL">
       <p class="sub" style="margin-top:6px">이미 시작한 학생의 제한 시간은 바뀌지 않아요. (개별 연장은 현황 표에서)</p>
-      <button class="btn" id="saveSettings">설정 저장</button><span id="settingsMsg" style="margin-left:10px"></span>
+      <button class="btn" id="saveSettings">설정 저장</button> <button class="btn ghost" id="recalc" title="이미 채점된 학생의 점수를 현재 급간 기준으로 다시 계산">점수 다시 계산</button><span id="settingsMsg" style="margin-left:10px"></span>
     </div>
     <div class="card">
       <h2>Gemini 무료 API 키 (여러 개)</h2>
@@ -105,6 +108,6 @@
 <script src="config.js"></script>
 <script src="assets/common.js?v=20261102"></script>
 <script src="assets/und-api.js?v=20261130"></script>
-<script src="assets/und-admin.js?v=20261204"></script>
+<script src="assets/und-admin.js?v=20261206"></script>
 </body>
 </html>
