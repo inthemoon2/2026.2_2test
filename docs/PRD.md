@@ -156,6 +156,7 @@ Google Apps Script 웹 앱 (Code.gs, "나로 실행" / 액세스: 모든 사용�
 | `apps-script/Understanding.gs`, `Peer.gs`, `Backup_이해도.gs` | 이해도 점검(Gemini 채점·시작 비밀번호·이탈 감지), 동료평가 집계, 기존 이해도 시트 백업 |
 | `und-admin.html`, `und-monitor.html`, `assets/und-*.js/.css`, `assets/peer-calc.js` | 이해도 점검 관리·모니터·학생 화면, 동료평가 계산 |
 | `samples/` | 연습용 명단·역할표·동료평가, 교사 실습용 19반 파일 |
+| `landing/index.html` | 교사 연수용 랜딩 페이지(서버 연결 없는 정적 페이지) |
 | `apps-script/Code.gs` | 서버 전체. 화면 항목(`PAGES`), 평가 기준(`RUBRIC`), 가상 채점 규칙(`VS_TABLE`)도 여기서 수정 |
 | `apps-script/appsscript.json` | 시간대(서울), 웹 앱 실행 설정 |
 
