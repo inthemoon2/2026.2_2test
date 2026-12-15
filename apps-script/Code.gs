@@ -29,8 +29,8 @@ const SESSION_HOURS = { s: 12, a: 8 };
 const ROLES = ['프로젝트 매니저', '데이터 엔지니어', '모델 개발자', '도메인 분석가', 'AI 윤리·소통 담당'];
 
 /* ---- 차시별 중간 점검 (관리자 '차시별 점검' 탭) ---- */
-const DEFAULT_LEVEL = 4;   // 참여도 기본값: 교사가 따로 바꾸지 않은 학생은 4(적극적)로 본다
-const LEVELS = { 5: '매우 적극적', 4: '적극적', 3: '보통', 2: '소극적', 1: '참여 미흡' };
+const DEFAULT_LEVEL = 3;   // 참여도 기본값: 교사가 따로 바꾸지 않은 학생은 3(적극적)으로 본다 (평가계획의 4단계 급간 기준)
+const LEVELS = { 4: '매우 적극적', 3: '적극적', 2: '보통', 1: '참여 미흡' };
 const CHECK_STATUS = { ok: '충족', part: '보완 필요', no: '미흡' };
 const SESSIONS = [
   { no: 1, title: '1차시', desc: '1. 문제 정의를 팀원이 나누어 쓰고, 데이터 엔지니어는 2. 데이터 수집·전처리를 시작합니다.', checks: [] },
@@ -1107,7 +1107,7 @@ function adminSessions_() {
       const prog = calcProgress_(c, ms);
       const rec = function (m, no) {
         const r = recs[tid + '|' + no + '|' + m['이름']], raw = r ? String(r['참여도']) : '', n = Number(raw);
-        const lv = raw === '0' ? 0 : (raw !== '' && n >= 1 && n <= 5 ? n : (String(m['결석']) === 'Y' ? 0 : DEFAULT_LEVEL));   // 기록이 없으면 기본값 4 (결석생은 기록 없음)
+        const lv = raw === '0' ? 0 : (raw !== '' && n >= 1 && n <= 5 ? Math.min(n, 4) : (String(m['결석']) === 'Y' ? 0 : DEFAULT_LEVEL));   // 기록이 없으면 기본값 3 (예전 5단계 기록 5는 4로 본다) (결석생은 기록 없음)
         return { level: lv, note: r ? String(r['비고']) : '', ask: r ? String(r['질문·고민']) : '' };
       };
       const team = function (no) { const r = tchk[tid + '|' + no]; return { c: r ? [String(r['점검1']), String(r['점검2']), String(r['점검3'])] : ['', '', ''], memo: r ? String(r['메모']) : '' }; };
@@ -1136,7 +1136,7 @@ function saveSession_(p) {
     (p.students || []).forEach(function (s) {
       if (names.indexOf(s.name) < 0) throw fail_('BAD_INPUT', '이 조에 없는 학생입니다: ' + s.name);
       const lv = Number(s.level || 0);
-      if (isNaN(lv) || lv < 0 || lv > 5 || lv % 1) throw fail_('BAD_INPUT', '참여도는 0~5 사이 정수여야 해요.');
+      if (isNaN(lv) || lv < 0 || lv > 4 || lv % 1) throw fail_('BAD_INPUT', '참여도는 0~4 사이 정수여야 해요.');
       const o = { 팀ID: tid, 차시: no, 이름: s.name, 참여도: lv, 비고: clip_(s.note, 1000), '질문·고민': clip_(s.ask, 1500), 기록일시: at };
       if (exist[s.name]) writeRow_('checks', exist[s.name]._row, o); else appendObj_('checks', o);
     });
@@ -1152,7 +1152,7 @@ function saveSession_(p) {
 }
 
 /* ---- 피드백 자동 생성 ---- */
-function levelLabel_(avg) { return avg >= 4.5 ? '매우 적극적' : avg >= 3.5 ? '적극적' : avg >= 2.5 ? '보통' : avg >= 1.5 ? '소극적' : '참여 미흡'; }
+function levelLabel_(avg) { return avg >= 3.5 ? '매우 적극적' : avg >= 2.5 ? '적극적' : avg >= 1.5 ? '보통' : '참여 미흡'; }
 function mean_(a) { return a.length ? Math.round(a.reduce(function (x, y) { return x + y; }, 0) / a.length * 10) / 10 : null; }
 
 function buildFeedback_(team, admin) {
@@ -1162,8 +1162,8 @@ function buildFeedback_(team, admin) {
   const row = readAll_('feedback').filter(function (r) { return r['팀ID'] === tid; })[0] || {};
   const effLv = function (m, no) {
     const r = recs.filter(function (x) { return x['이름'] === m['이름'] && String(x['차시']) === String(no); })[0];
-    if (r) { const raw = String(r['참여도']), n = Number(raw); if (raw === '0') return 0; if (raw !== '' && n >= 1 && n <= 5) return n; }
-    return String(m['결석']) !== 'Y' ? DEFAULT_LEVEL : 0;   // 1~3차시 모두 기본값 4
+    if (r) { const raw = String(r['참여도']), n = Number(raw); if (raw === '0') return 0; if (raw !== '' && n >= 1 && n <= 5) return Math.min(n, 4); }
+    return String(m['결석']) !== 'Y' ? DEFAULT_LEVEL : 0;   // 1~3차시 모두 기본값 3
   };
   const sessions = SESSIONS.map(function (s) {
     const vals = members.map(function (m) { return effLv(m, s.no); }).filter(Boolean);
@@ -1183,7 +1183,7 @@ function buildFeedback_(team, admin) {
 
   // 문장 만들기
   const pSent = allAvg === null ? '아직 참여도 기록이 없습니다.' :
-    '세 차시 동안 조원들은 평균 ' + allAvg + '/5 수준(' + levelLabel_(allAvg) + ')으로 참여했습니다' + (sessions.filter(function (s) { return s.avg !== null; }).length > 1 ? ' (' + sessions.filter(function (s) { return s.avg !== null; }).map(function (s) { return s.title + ' ' + s.avg; }).join(', ') + ').' : '.');
+    '세 차시 동안 조원들은 평균 ' + allAvg + '/4 수준(' + levelLabel_(allAvg) + ')으로 참여했습니다' + (sessions.filter(function (s) { return s.avg !== null; }).length > 1 ? ' (' + sessions.filter(function (s) { return s.avg !== null; }).map(function (s) { return s.title + ' ' + s.avg; }).join(', ') + ').' : '.');
   const cSent = checks.map(function (c) {
     const by = function (st) { return c.items.filter(function (i) { return i.status === st; }).map(function (i) { return i.short; }); };
     const ok = by('ok'), part = by('part').concat(by('no'));

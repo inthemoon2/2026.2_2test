@@ -131,7 +131,7 @@
   C.feedbackHtml = function (fb, o) {
     o = o || {};
     const E = C.esc;
-    const stars = function (n) { return n ? '<span class="stars" aria-label="5단계 중 ' + n + '단계">' + '★'.repeat(n) + '<i>' + '☆'.repeat(5 - n) + '</i></span>' : '<span class="muted">기록 없음</span>'; };
+    const stars = function (n) { return n ? '<span class="stars" aria-label="4단계 중 ' + n + '단계">' + '★'.repeat(n) + '<i>' + '☆'.repeat(Math.max(0, 4 - n)) + '</i></span>' : '<span class="muted">기록 없음</span>'; };
     const pre = function (t) { return '<p class="pre">' + E(t) + '</p>'; };
     const badge = function (st) { return st === 'ok' ? '<span class="badge ok">✓ 충족</span>' : st === 'part' ? '<span class="badge warn">△ 보완 필요</span>' : st === 'no' ? '<span class="badge bad">✗ 미흡</span>' : '<span class="badge">점검 전</span>'; };
     let h = '<section class="fb"><h2>교사 피드백</h2>';
@@ -144,7 +144,7 @@
       (pt.avg === null ? '<p class="muted">아직 기록된 참여도가 없어요.</p>' :
         '<p><b>전체 평균 ' + pt.avg + ' / 5 · ' + E(pt.label) + '</b></p>' + pt.sessions.map(function (s) {
           return '<div class="fb-bar"><span class="fb-lab">' + E(s.title) + '</span><div class="bar"><i style="width:' + (s.avg ? Math.round(s.avg / 5 * 100) : 0) + '%"></i></div><span class="fb-val">' + (s.avg === null ? '–' : s.avg) + '</span></div>';
-        }).join('') + '<p class="small muted">조원의 5단계 참여도(1 참여 미흡 ~ 5 매우 적극적)를 차시마다 평균한 값이에요.</p>');
+        }).join('') + '<p class="small muted">조원의 4단계 참여도(1 참여 미흡 ~ 4 매우 적극적)를 차시마다 평균한 값이에요.</p>');
     if (fb.individuals && fb.individuals.length) {
       h += '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>이름</th>' + pt.sessions.map(function (s) { return '<th>' + E(s.title) + '</th>'; }).join('') + '<th>평균</th></tr></thead><tbody>' +
         fb.individuals.map(function (m) { return '<tr><td><b>' + E(m.name) + '</b><div class="small muted">' + E((m.roles || []).join(' · ')) + '</div></td>' + pt.sessions.map(function (s) { return '<td>' + stars(m.levels[s.no]) + '</td>'; }).join('') + '<td>' + (m.avg === null ? '–' : m.avg) + '</td></tr>'; }).join('') + '</tbody></table></div>';
@@ -221,4 +221,27 @@
     set: function (k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* 저장이 막혀도 동작은 계속 */ } },
     del: function (k) { try { sessionStorage.removeItem(k); } catch (e) { /* 무시 */ } },
   };
+  /* ---- 맨 위로 가기 버튼: 아래로 내려간 때만 화면 오른쪽에 떠 있다 ---- */
+  (function () {
+    function init() {
+      if (document.getElementById('pj-totop')) return;
+      const st = document.createElement('style');
+      st.textContent = '#pj-totop{position:fixed;right:14px;bottom:76px;z-index:90;width:48px;height:48px;border-radius:50%;border:0;cursor:pointer;background:var(--brand,#1f3a6e);color:#fff;font:700 22px/1 sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.28);opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .2s,transform .2s}' +
+        '#pj-totop.on{opacity:1;transform:none;pointer-events:auto}#pj-totop:hover{filter:brightness(1.12)}#pj-totop:focus-visible{outline:3px solid #f2a541;outline-offset:2px}' +
+        '@media print{#pj-totop{display:none}}@media (prefers-reduced-motion:reduce){#pj-totop{transition:none}}';
+      document.head.appendChild(st);
+      const b = document.createElement('button');
+      b.id = 'pj-totop'; b.type = 'button'; b.title = '맨 위로'; b.setAttribute('aria-label', '맨 위로 이동'); b.textContent = '\u2191';
+      b.addEventListener('click', function () {
+        const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+      });
+      document.body.appendChild(b);
+      let tick = false;
+      function check() { tick = false; b.classList.toggle('on', (window.pageYOffset || document.documentElement.scrollTop || 0) > 300); }
+      window.addEventListener('scroll', function () { if (!tick) { tick = true; requestAnimationFrame(check); } }, { passive: true });
+      check();
+    }
+    if (document.body) init(); else document.addEventListener('DOMContentLoaded', init);
+  })();
 })();

@@ -493,7 +493,7 @@
 
 
   /* ───────── 차시별 점검 ───────── */
-  const LV_TXT = { 1: '참여 미흡', 2: '소극적', 3: '보통', 4: '적극적', 5: '매우 적극적' };
+  const LV_TXT = { 1: '참여 미흡', 2: '보통', 3: '적극적', 4: '매우 적극적' };
   const CK_TXT = [['ok', '✓ 충족'], ['part', '△ 보완 필요'], ['no', '✗ 미흡'], ['', '점검 전']];
   async function loadSess() { A.sess.data = await call('adminSessions', {}); A.sess.cls = String(A.sess.cls || ''); const have = A.sess.data.teams.some(function (t) { return String(t.cls) === A.sess.cls; }); if (!A.sess.cls || !have) { const f = A.sess.data.teams[0]; A.sess.cls = f ? String(f.cls) : ''; } }
   async function flushSess() { const q = A.sess.q; await Promise.all(Object.keys(q).map(function (k) { return q[k]; })); }
@@ -513,7 +513,7 @@
   function sessBody(n, teams) {
     const sess = A.sess.data.sessions[n - 1];
     return '<div class="banner info small"><b>' + esc(sess.title) + '</b> · ' + esc(sess.desc) + '</div>' +
-      '<p class="small muted">참여도: ' + [5, 4, 3, 2, 1].map(function (k) { return k + ' ' + LV_TXT[k]; }).join(' · ') + ' — <b>기본값은 4(적극적)</b>이에요. 다른 학생만 바꿔 주세요.</p>' + teams.map(function (t) { try { return teamCard(t, n); } catch (e) { return '<div class="banner bad">' + esc(t.cls + '-' + t.no) + '조를 표시하지 못했어요: ' + esc(e.message) + '</div>'; } }).join('');
+      '<p class="small muted">참여도: ' + [4, 3, 2, 1].map(function (k) { return k + ' ' + LV_TXT[k]; }).join(' · ') + ' — <b>기본값은 3(적극적)</b>이에요. 다른 학생만 바꿔 주세요.</p>' + teams.map(function (t) { try { return teamCard(t, n); } catch (e) { return '<div class="banner bad">' + esc(t.cls + '-' + t.no) + '조를 표시하지 못했어요: ' + esc(e.message) + '</div>'; } }).join('');
   }
   function hintHtml(h) { return !h ? '' : (typeof h === 'string' ? esc(h) : '<a href="' + esc(h.url) + '" target="_blank" rel="noopener">코랩 파일 열어 보기 ↗</a>'); }
   function teamCard(t, n) {
@@ -529,7 +529,7 @@
     h += '<h4 style="margin:10px 0 0">학생별 참여도와 기록</h4>' + t.members.map(function (m, idx) {
       const r = m.rec[n], nm = 'pl_' + t.tid + '_' + n + '_' + idx;
       return '<div class="stu-grid" data-name="' + esc(m.name) + '"><div><b>' + esc(m.name) + '</b>' + (m.absent ? ' <span class="badge bad">결석</span>' : '') + '<div class="small muted">' + esc(m.roles.join(' · ') || '역할 미지정') + '</div></div><div>' +
-        '<div class="seg" role="radiogroup" aria-label="' + esc(m.name) + ' 참여도 5단계">' + [5, 4, 3, 2, 1].map(function (k) { return '<label><input type="radio" name="' + nm + '" value="' + k + '"' + (r.level === k ? ' checked' : '') + '>' + k + ' ' + LV_TXT[k] + '</label>'; }).join('') + '<label title="기록 지우기"><input type="radio" name="' + nm + '" value="0"' + (!r.level ? ' checked' : '') + '>기록 없음</label></div>' +
+        '<div class="seg" role="radiogroup" aria-label="' + esc(m.name) + ' 참여도 4단계">' + [4, 3, 2, 1].map(function (k) { return '<label><input type="radio" name="' + nm + '" value="' + k + '"' + (r.level === k ? ' checked' : '') + '>' + k + ' ' + LV_TXT[k] + '</label>'; }).join('') + '<label title="기록 지우기"><input type="radio" name="' + nm + '" value="0"' + (!r.level ? ' checked' : '') + '>기록 없음</label></div>' +
         '<label class="f small" style="margin-top:6px">잘한 점 · 특이사항 (비고)</label><textarea data-f="note" rows="2" maxlength="1000" placeholder="예) 조원의 질문에 차분히 답하며 역할 분담을 이끌었다.">' + esc(r.note) + '</textarea>' +
         '<label class="f small">적극적으로 질문하거나 고민한 내용</label><textarea data-f="ask" rows="2" maxlength="1500" placeholder="예) 결측치를 평균으로 채워도 되는지 질문함.">' + esc(r.ask) + '</textarea></div></div>';
     }).join('') + '<div style="border-top:1px solid var(--line);padding-top:8px"><label class="f small">조 전체 메모 (이 차시에 대한 총평·특이사항)</label><textarea data-f="memo" rows="2" maxlength="1500">' + esc(tc.memo) + '</textarea></div></div></details>';
