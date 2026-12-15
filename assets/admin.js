@@ -30,13 +30,20 @@
     try { A.schema = A.schema || await api('schema'); await loadOverview(); } catch (e) { if (e.code === 'BAD_TOKEN' || e.code === 'EXPIRED') return logout(e.message); app.innerHTML = '<div class="wrap"><div class="banner bad">' + esc(e.message) + '</div></div>'; return; }
     const tabs = [['overview', '진행 현황'], ['sess', '차시별 점검'], ['score', '채점 · 세특 재료'], ['peer', '동료평가 가져오기'], ['und', '🧭 이해도 점검'], ['table', '채점표'], ['roster', '명단 · 비밀번호'], ['settings', '설정']];
     app.innerHTML = '<header class="top"><div class="wrap"><b>관리자 · 사회문제 해결 기계학습 프로젝트</b><span class="grow"></span><a class="btn sm" href="index.html">학생 화면</a><button class="btn sm" id="lo">로그아웃</button></div></header>' +
-      '<nav class="nav" id="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav><main class="wrap wide" id="main"></main>';
+      '<nav class="nav" id="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav><main class="wrap wide" id="main"></main><div class="wrap wide" id="undHost" hidden></div>';
     $('#lo').onclick = function () { logout(''); };
     $('#nav').addEventListener('click', function (e) { const b = e.target.closest('[data-t]'); if (b) go(b.dataset.t); });
     $('#main').addEventListener('click', onClick);
     $('#main').addEventListener('change', onChange);
+    $('#main').addEventListener('input', function () { A.touched = true; }, true);   // 입력 중이면 늦게 도착한 새 데이터로 화면을 다시 그리지 않는다
+    $('#main').addEventListener('change', function () { A.touched = true; }, true);
     $('#main').addEventListener('input', function (e) { if (e.target.id === 'pfq' && A.pf) { A.pf.q = e.target.value; pfTables(); } });
     go(A.tab);
+    setTimeout(ensureUnd, 2000);   // 이해도 점검 화면은 미리 읽어 두면 탭을 눌렀을 때 바로 열려요
+  }
+  function ensureUnd() {
+    const host = $('#undHost'); if (!host || host.firstChild) return;
+    host.innerHTML = '<iframe src="und-admin.html?v=20261204" title="이해도 점검 관리" style="width:100%;height:calc(100vh - 150px);min-height:620px;border:0;background:transparent"></iframe>';
   }
   let mouseDown = false;
   document.addEventListener('mousedown', function () { mouseDown = true; }, true);
@@ -49,18 +56,32 @@
 
   async function go(t) {
     const my = (A.nav = (A.nav || 0) + 1);    // 탭을 빠르게 바꿨을 때 먼저 시작한 화면이 나중에 덮어쓰지 않도록
-    A.tab = t;
+    A.tab = t; A.touched = false;
     $$('#nav button').forEach(function (b) { if (b.dataset.t === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    const main = $('#main');
+    const main = $('#main'), host = $('#undHost');
+    if (host) { host.hidden = t !== 'und'; host.style.display = t === 'und' ? '' : 'none'; }
+    main.style.display = t === 'und' ? 'none' : '';
+    // 이미 받아 둔 내용이 있으면 먼저 바로 보여 주고, 서버에서 새로 받아 오면 (입력 중이 아닐 때만) 다시 그린다
+    const swr = async function (has, draw, refresh) {
+      if (has) {
+        draw(false);
+        await refresh();
+        if (my !== A.nav || A.touched) return;
+        const y = window.scrollY; draw(true); window.scrollTo(0, y);
+      } else {
+        main.innerHTML = '<p class="muted">불러오는 중…</p>';
+        await refresh(); if (my !== A.nav) return; draw(false);
+      }
+    };
     try {
-      if (t === 'overview') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = overviewHtml(); }
-      else if (t === 'sess') { await flushSess(); await loadSess(); if (my !== A.nav) return; main.innerHTML = sessHtml(); }
-      else if (t === 'roster') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = rosterHtml(); }
-      else if (t === 'score') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = scoreShellHtml(); if (A.team) loadTeam(A.team.team ? A.team.team.tid : A.team); }
-      else if (t === 'table') { main.innerHTML = '<p class="muted">채점표를 불러오는 중…</p>'; const r = await call('scoreTable'); if (my !== A.nav) return; A.table = r; main.innerHTML = tableHtml(); }
+      if (t === 'overview') await swr(!!A.ov, function () { main.innerHTML = overviewHtml(); }, loadOverview);
+      else if (t === 'sess') { await flushSess(); await swr(!!A.sess.data, function () { main.innerHTML = sessHtml(); }, loadSess); }
+      else if (t === 'roster') await swr(!!A.ov, function () { main.innerHTML = rosterHtml(); }, loadOverview);
+      else if (t === 'score') await swr(!!A.ov, function (again) { if (again) return; main.innerHTML = scoreShellHtml(); if (A.team) loadTeam(A.team.team ? A.team.team.tid : A.team); }, loadOverview);
+      else if (t === 'table') await swr(!!A.table, function () { main.innerHTML = tableHtml(); }, async function () { A.table = await call('scoreTable'); });
       else if (t === 'peer') { main.innerHTML = peerHtml(); pfInit(); }
-      else if (t === 'und') main.innerHTML = '<iframe src="und-admin.html?v=20261204" title="이해도 점검 관리" style="width:100%;height:calc(100vh - 150px);min-height:620px;border:0;background:transparent"></iframe>';
-      else if (t === 'settings') { await loadOverview(); if (my !== A.nav) return; main.innerHTML = settingsHtml(); }
+      else if (t === 'und') ensureUnd();
+      else if (t === 'settings') await swr(!!A.ov, function () { main.innerHTML = settingsHtml(); }, loadOverview);
     } catch (e) { toast(e.message, 'err'); }
   }
   async function loadOverview() {

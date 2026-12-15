@@ -108,15 +108,18 @@
     if (S.viewOnly && !S.token) { app.innerHTML = '<div class="wrap"><div class="banner warn">교사 보기는 <b>관리자 페이지의 "화면 보기" 버튼</b>으로 열어야 해요. (관리자 로그인이 필요합니다)</div><p><a class="btn" href="admin.html">관리자 페이지로</a></p></div>'; return; }
     if (!S.token) return renderLogin();
     app.innerHTML = '<div class="wrap"><p class="muted">프로젝트를 불러오는 중…</p></div>';
+    // 서버 호출 3개를 차례로 기다리지 않고 동시에 보낸다 (로그인 직후 대기 시간이 크게 줄어요)
+    const wantLanding = !location.hash.replace('#', '') && !S.viewOnly;
+    const landingP = wantLanding ? api('undLanding', {}, S.token).catch(function () { return null; }) : null;   // 서버에 이해도 기능이 없으면 팀 홈
     try {
-      if (!S.schema) S.schema = await api('schema');
-      S.st = await api('loadProject', { page: S.page, field: S.focus || '', tid: VIEW || undefined }, S.token);
+      const got = await Promise.all([S.schema ? Promise.resolve(S.schema) : api('schema'), api('loadProject', { page: S.page, field: S.focus || '', tid: VIEW || undefined }, S.token)]);
+      S.schema = got[0]; S.st = got[1];
       S.me = S.st.me.name;
     } catch (e) { if (fatal(e)) return; app.innerHTML = '<div class="wrap"><div class="banner bad">' + esc(e.message) + '</div><p><button class="btn" onclick="location.reload()">다시 시도</button></p></div>'; return; }
     renderShell();
     let first = location.hash.replace('#', '');
-    if (!first && !S.viewOnly) {   // 로그인 직후: 설정에 따라 내 역할 이해도 점검 화면이 먼저 열려요 (실패하면 팀 홈)
-      try { const r = await api('undLanding', {}, S.token); if (r && r.landing === 'und') first = 'und'; } catch (e) { /* 서버에 이해도 기능이 없으면 팀 홈 */ }
+    if (!first && landingP) {   // 로그인 직후: 설정에 따라 내 역할 이해도 점검 화면이 먼저 열려요 (실패하면 팀 홈)
+      const r = await landingP; if (r && r.landing === 'und') first = 'und';
     }
     show(first || 'home');
     startPolling();
@@ -193,7 +196,7 @@
     if (id === 'rpt') loadRpt();
     renderWho();
     if (id !== 'home' && id !== 'rpt' && pageOf(id) === S.schema.pages[S.schema.pages.length - 1]) { ensureReport(); loadFeedback(); }
-    pollNow();
+    if (Date.now() - (S.lastPoll || 0) > 5000) pollNow();   // 방금 확인했다면 이동할 때마다 또 묻지 않는다 (서버 부담을 줄여요)
   }
 
   /* ───────── 팀 홈 ───────── */
@@ -550,7 +553,7 @@
   function pollNow() { poll(); }
   let polling = false;
   async function poll() {
-    if (polling || !S.st || !S.token) return; polling = true;
+    if (polling || !S.st || !S.token) return; polling = true; S.lastPoll = Date.now();
     try {
       const r = await api('pollProject', { rev: S.st.rev, page: S.page, field: S.focus || '', tid: VIEW || undefined }, S.token);
       S.st.presence = r.presence;
