@@ -187,6 +187,47 @@ $('#testKeys').onclick = async () => {
   note('#keyMsg', r.ok ? '✔ 연결 성공! Gemini가 응답했어요.' : r.error, r.ok ? 'okm' : 'err');
 };
 
+/* ───── 파일로 채점 ───── */
+function fillGfClass() {
+  const sel = $('#gfClass'), cur = sel.value, cls = [...new Set(LIST.map(s => s.cls))].sort((a, b) => a - b);
+  sel.replaceChildren(el('option', { value: '' }, '전체 반'), ...cls.map(c => el('option', { value: c }, c + '반'))); sel.value = cur;
+}
+document.querySelector('.tabs button[data-tab="export"]').addEventListener('click', fillGfClass);
+const gfErr = r => /알 수 없는 관리자 요청/.test(r.error || '') ? 'Apps Script의 Understanding.gs를 새 파일로 바꾸고 새 버전으로 배포해야 쓸 수 있어요.' : r.error;
+$('#gfOut').onclick = async () => {
+  const cls = $('#gfClass').value, todo = $('#gfTodo').checked;
+  if (!confirm(`${cls ? cls + '반' : '전체'} 학생의 답안을 채점용 파일로 내려받을까요?\n학번·조원 이름·전화번호·이메일은 가려지지만, 다른 개인정보가 답안에 남아 있을 수 있어요.\n이 파일을 Claude Code에 주면 내용이 Anthropic 서버로 전송돼요.`)) return;
+  const b = $('#gfOut'); b.disabled = true; note('#gfMsg', '파일을 만드는 중… (학생이 많으면 1분쯤 걸려요)', 'info');
+  const r = await adm('adminFileExport', { cls, onlyTodo: todo });
+  b.disabled = false;
+  if (!r.ok) return note('#gfMsg', gfErr(r));
+  if (!r.file.students.length) return note('#gfMsg', '내려받을 학생이 없어요. (제출한 학생이 없거나 모두 채점이 끝났어요)', 'info');
+  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(r.file, null, 1)], { type: 'application/json' })), download: `채점용_이해도점검_${cls ? cls + '반' : '전체'}_${new Date().toLocaleDateString('sv-SE')}.json` });
+  document.body.append(a); a.click(); a.remove();
+  note('#gfMsg', `${r.file.students.length}명의 답안을 내려받았어요. 다운로드 폴더를 확인하세요.`, 'okm');
+};
+$('#gfIn').onclick = () => $('#gfFile').click();
+$('#gfFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let list = null; try { list = JSON.parse(await f.text()).results; } catch (x) { list = null; }
+  if (!Array.isArray(list) || !list.length || !list.every(x => x && x.code && Array.isArray(x.results))) return note('#gfMsg', '채점 결과 파일이 아니에요. 이름이 "채점결과_"로 시작하는 파일을 골라 주세요.');
+  if (!confirm(`${list.length}명의 채점 결과를 점수에 반영할까요?`)) return;
+  const b = $('#gfIn'), sum = { saved: 0, unknown: 0, bad: 0, kept: 0, check: [] }; b.disabled = true;
+  for (let i = 0; i < list.length; i += 10) {
+    note('#gfMsg', `반영하는 중… (${i}/${list.length})`, 'info');
+    const r = await adm('adminFileImport', { results: list.slice(i, i + 10) });
+    if (!r.ok) { b.disabled = false; return note('#gfMsg', gfErr(r) + (sum.saved ? ` (${sum.saved}명까지 반영됨)` : '')); }
+    ['saved', 'unknown', 'bad', 'kept'].forEach(k => sum[k] += r[k]); sum.check.push(...r.check);
+  }
+  b.disabled = false;
+  $('#gfMsg').replaceChildren(el('div', { class: 'msg okm' }, `채점 결과 반영: ${sum.saved}명 완료` +
+    (sum.kept ? ` · 선생님이 조정한 ${sum.kept}개 문항은 그대로 두었어요` : '') +
+    (sum.unknown ? ` · ${sum.unknown}명은 파일을 받은 뒤 다시 제출했거나 초기화되어 반영하지 않았어요(채점용 파일을 다시 받아 주세요)` : '') +
+    (sum.bad ? ` · ${sum.bad}명은 빠진 문항이 있어 반영하지 않았어요` : '')),
+    sum.check.length ? el('div', { class: 'msg info' }, el('b', {}, `선생님 확인 권장 ${sum.check.length}명 `), '(상세 화면에서 채점 방식이 "파일·확인"인 문항)', el('br'), sum.check.join(' / ')) : '');
+  loadStatus(true);
+};
+
 /* ───── 내보내기 ───── */
 $('#exportBtn').onclick = async () => {
   note('#exportMsg', '만드는 중…', 'info');
