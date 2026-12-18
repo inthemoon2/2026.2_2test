@@ -35,12 +35,12 @@ const stateClass = s => s === '미접속' ? 'gray' : s === '작성 중' ? 'warn'
 function render() {
   const fc = $('#fClass').value, fs = $('#fStatus').value, fg = $('#fGrade').value, q = $('#fSearch').value.trim();
   const rows = LIST.filter(s => (!fc || String(s.cls) === fc) && (!fs || s.status === fs) &&
-    (!fg || (fg === '대기' ? (s.grade === '대기' || String(s.grade).indexOf('임시') === 0) : fg === '재검필요' ? (s.chk > 0 && !s.reviewed) : fg === '재검완료' ? (s.chk > 0 && s.reviewed) : String(s.grade).indexOf('완료') === 0)) && (!q || String(s.name).includes(q) || String(s.sid).includes(q)))
+    (!fg || (fg === '대기' ? (s.grade === '대기' || String(s.grade).indexOf('임시') === 0) : fg === '재검필요' ? (s.total !== '' && !s.reviewed) : fg === '재검완료' ? s.reviewed : String(s.grade).indexOf('완료') === 0)) && (!q || String(s.name).includes(q) || String(s.sid).includes(q)))
     .sort((a, b) => (Number(a.cls) || 0) - (Number(b.cls) || 0) || (parseInt(String(a.sid).replace(/\D/g, ''), 10) || 1e15) - (parseInt(String(b.sid).replace(/\D/g, ''), 10) || 1e15) || String(a.name).localeCompare(String(b.name), 'ko'));
   const cnt = k => LIST.filter(s => s.status === k).length;
   $('#stats').replaceChildren(...[['전체', LIST.length], ['미접속', cnt('미접속')], ['작성 중', cnt('작성 중')],
     ['제출 완료', LIST.filter(s => s.status === '제출' || s.status === '시간종료').length], ['채점 대기', LIST.filter(s => s.grade === '대기' || String(s.grade).indexOf('임시') === 0).length],
-    ['재검 필요', LIST.filter(s => s.chk > 0 && !s.reviewed).length], ['학번 미입력', LIST.filter(s => !s.sid).length]].map(([k, v]) => el('div', { class: 'stat' }, k, el('b', {}, v))));
+    ['재검 필요', LIST.filter(s => s.total !== '' && !s.reviewed).length], ['학번 미입력', LIST.filter(s => !s.sid).length]].map(([k, v]) => el('div', { class: 'stat' }, k, el('b', {}, v))));
   $('#rows').replaceChildren(...rows.map(s => el('tr', {},
     el('td', {}, s.cls), el('td', {}, s.team), el('td', {}, s.sid || '⚠ 없음'), el('td', {}, s.name),
     el('td', {}, s.roles.map(r => r.replace('AI 윤리·소통 담당', 'AI윤리').replace('프로젝트 매니저', 'PM').replace('도메인 분석가', '도메인').replace('데이터 엔지니어', '데이터').replace('모델 개발자', '모델')).join(' · ')),
@@ -64,13 +64,7 @@ $('#gradePending').onclick = async () => {
 };
 
 /* ───── 재검(파일 채점 뒤 선생님이 확인한 학생) ───── */
-function reviewCtl(s) {
-  if (!s.chk) return '-';
-  const set = async done => { const r = await adm('adminReview', { sid: s.sid, done }); if (!r.ok) return toast(r.error || '저장하지 못했어요', true); s.reviewed = done; render(); };
-  return s.reviewed
-    ? el('span', {}, el('span', { class: 'chip ok' }, '재검 완료'), ' ', el('button', { class: 'btn small ghost', title: '재검 표시 해제', onclick: () => set(false) }, '되돌리기'))
-    : el('span', {}, el('span', { class: 'chip warn' }, `확인 ${s.chk}문항`), ' ', el('button', { class: 'btn small', onclick: () => set(true) }, '재검 완료'));
-}
+function reviewCtl(s) { return s.reviewed ? el('span', { class: 'chip ok', title: '재검 완료' }, '✔') : '-'; }
 
 /* ───── 상세 ───── */
 async function openDetail(sid) {
@@ -94,7 +88,22 @@ async function openDetail(sid) {
       el('button', { class: 'btn small', onclick: async () => { body.prepend(el('div', { class: 'msg info' }, '재채점 중…')); const x = await adm('adminRegrade', { sid }, 120000); x.ok ? (openDetail(sid), loadStatus(true)) : alert(x.error); } }, '다시 채점'),
       el('button', { class: 'btn small ghost', onclick: async () => { const m = prompt('몇 분을 더 줄까요? (지금부터 시작하는 시간)', '10'); if (!m) return; const x = await adm('adminExtend', { sid, minutes: Number(m) }); alert(x.ok ? '연장했어요. 학생이 다시 접속하면 이어서 쓸 수 있어요.' : x.error); closeDetail(); loadStatus(true); } }, '시간 연장 / 다시 열기'),
       el('button', { class: 'btn small danger', onclick: async () => { if (!confirm(`${r.name} 학생의 시간과 답안을 모두 지울까요? 되돌릴 수 없어요.`)) return; const x = await adm('adminReset', { sid }); alert(x.ok ? '초기화했어요.' : x.error); closeDetail(); loadStatus(true); } }, '초기화(처음부터)'),
-      el('button', { class: 'btn small gray', onclick: closeDetail }, '닫기')));
+      el('button', { class: 'btn small gray', onclick: closeDetail }, '닫기')),
+    reviewBox(sid, ses));
+}
+// 상세 맨 아래: 교사가 이 학생의 답안·점수 확인을 마쳤다는 표시 (현황표 재검 열에 ✔)
+function reviewBox(sid, ses) {
+  const st = LIST.find(x => x.sid === sid);
+  let done = !!(st ? st.reviewed : ses && String(ses['재검']) === 'Y');
+  const btn = el('button', { class: 'btn' }), msg = el('span', { class: 'sub', style: 'margin-left:10px' });
+  const paint = () => { btn.textContent = done ? '✔ 재검 완료 (눌러서 해제)' : '재검 완료'; btn.className = 'btn' + (done ? ' ghost' : ''); msg.textContent = done ? '현황표 재검 열에 ✔ 표시돼요.' : '답안과 점수를 확인했으면 눌러 주세요.'; };
+  btn.onclick = async () => {
+    btn.disabled = true; const r = await adm('adminReview', { sid, done: !done }); btn.disabled = false;
+    if (!r.ok) return toast(r.error || '저장하지 못했어요', true);
+    done = !done; if (st) st.reviewed = done; paint(); render();
+  };
+  paint();
+  return el('div', { class: 'card', style: 'margin-top:12px;text-align:center' }, btn, msg);
 }
 // ── 화면 이탈: 표와 상세 창 어디서든 −/+ 로 바로 고침 (서버에 즉시 저장, 점수 자동 재계산)
 const fmtSec = s => { s = Math.round(Number(s) || 0); return s >= 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s}초`; };
