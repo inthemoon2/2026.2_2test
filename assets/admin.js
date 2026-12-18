@@ -43,7 +43,7 @@
   }
   function ensureUnd() {
     const host = $('#undHost'); if (!host || host.firstChild) return;
-    host.innerHTML = '<iframe src="und-admin.html?v=20261218f" title="이해도 점검 관리" style="width:100%;height:calc(100vh - 150px);min-height:620px;border:0;background:transparent"></iframe>';
+    host.innerHTML = '<iframe src="und-admin.html?v=20261218h" title="이해도 점검 관리" style="width:100%;height:calc(100vh - 150px);min-height:620px;border:0;background:transparent"></iframe>';
   }
   let mouseDown = false;
   document.addEventListener('mousedown', function () { mouseDown = true; }, true);

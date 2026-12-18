@@ -62,13 +62,14 @@ $('#regradeAll').onclick = async () => {
   await loadStatus(true); runGrade();
 };
 $('#gradePending').onclick = () => runGrade();
-async function runGrade() {
-  const cls = $('#fClass').value, btn = $('#gradePending');
-  const waiting = LIST.filter(s => (!cls || String(s.cls) === cls) && (s.grade === '대기' || String(s.grade).indexOf('임시') === 0)).length;
+$('#regradeTemp').onclick = () => runGrade('temp');
+async function runGrade(only) {
+  const cls = $('#fClass').value, btn = only ? $('#regradeTemp') : $('#gradePending');
+  const waiting = LIST.filter(s => (!cls || String(s.cls) === cls) && (only ? String(s.grade).indexOf('임시') === 0 : (s.grade === '대기' || String(s.grade).indexOf('임시') === 0))).length;
   if (!waiting) return note('#statusMsg', (cls ? cls + '반에' : '') + ' 새로 채점할 답안이 없어요. 이미 채점된 학생까지 다시 하려면 [다시 채점 (채점된 학생 포함)]을 눌러 주세요.', 'info');
   if (!confirm(`${cls ? cls + '반' : '전체'} 제출 답안 ${waiting}명을 지금 채점할까요? (AI 키를 사용해요)`)) return;
   btn.disabled = true; note('#statusMsg', '채점 중… (한 번에 약 3분까지 진행돼요. 창을 닫지 마세요)', 'info');
-  const r = await adm('adminGradePending', { cls }, 330000);
+  const r = await adm('adminGradePending', { cls, only }, 330000);
   btn.disabled = false;
   note('#statusMsg', r.ok ? `AI 채점 완료 ${r.n}명.` + (r.temp ? ` ⚠ ${r.temp}명은 AI 채점에 실패해 키워드 임시 채점 상태로 남았어요(채점 대기로 계속 표시됨). 사유: ${r.err || '알 수 없음'}. 원인을 해결한 뒤 [채점하기]를 다시 눌러 주세요.` : '') + (r.left ? ` 아직 ${r.left}명이 남았어요. [채점하기]를 한 번 더 눌러 주세요.` : (r.temp ? '' : ' 모두 끝났어요.')) : r.error, r.ok && !r.temp ? 'okm' : 'err'); loadStatus(true);
 }
@@ -193,7 +194,7 @@ async function loadSettings() {
   if (r.version) $('#serverVer').textContent = '서버 버전 ' + r.version;
 }
 function renderKeys(keys) {
-  $('#keyList').replaceChildren(keys.length ? el('div', {}, el('b', {}, `등록된 키 ${keys.length}개`), ...keys.map(k => el('div', {}, `${k.id} — `, el('span', { class: 'chip ' + (k.status === '사용 가능' ? 'ok' : 'warn') }, k.status)))) : el('p', { class: 'sub' }, '등록된 키가 없어요.'));
+  $('#keyList').replaceChildren(keys.length ? el('div', {}, el('b', {}, `등록된 키 ${keys.length}개`), ...keys.map(k => el('div', {}, `${k.id} — `, el('span', { class: 'chip ' + (k.status === '사용 가능' ? 'ok' : 'warn') }, k.status), ' ', el('button', { class: 'btn small ghost', onclick: async () => { if (!confirm(`키 ${k.id} 를 삭제할까요?`)) return; const r = await adm('adminDeleteKey', { id: k.id }); r.ok ? renderKeys(r.keys) : note('#keyMsg', r.error); } }, '삭제')))) : el('p', { class: 'sub' }, '등록된 키가 없어요.'));
 }
 $('#saveSettings').onclick = async () => {
   const s = {}; ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => s[k] = $('#s_' + k).value);
@@ -208,7 +209,7 @@ $('#recalc').onclick = async () => {
 $('#saveKeys').onclick = async () => {
   const keys = $('#keysBox').value.split(/[\s,]+/).filter(k => k.length > 10);
   const r = await adm('adminSaveKeys', { keys });
-  if (r.ok) { $('#keysBox').value = ''; renderKeys(r.keys); note('#keyMsg', `키 ${keys.length}개를 저장했어요.`, 'okm'); } else note('#keyMsg', r.error);
+  if (r.ok) { $('#keysBox').value = ''; renderKeys(r.keys); note('#keyMsg', `새 키 ${r.added}개를 추가했어요. (기존 키는 그대로 유지돼요)`, 'okm'); } else note('#keyMsg', r.error);
 };
 $('#testKeys').onclick = async () => {
   note('#keyMsg', '테스트 중…', 'info');

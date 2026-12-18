@@ -710,7 +710,7 @@ function U_adminRoute_(a, req) { // 인증은 공유 앱의 관리자 토큰이 
       return U_adminDetail_(req.sid);
     case 'adminResetGrades': // 이미 채점된 학생도 다시 채점하도록 점수를 비우고 '대기'로 돌림 (교사가 직접 조정한 문항은 그대로)
       return U_withLock_(function () { return U_resetGrades_(req.cls); });
-    case 'adminGradePending': var gn = U_gradePending_(200, req.cls); return { ok: true, n: gn, left: U_gradePending_.left || 0, temp: U_gradePending_.temp || 0, err: U_gradePending_.err || '' };
+    case 'adminGradePending': var gn = U_gradePending_(200, req.cls, req.only); return { ok: true, n: gn, left: U_gradePending_.left || 0, temp: U_gradePending_.temp || 0, err: U_gradePending_.err || '' };
     case 'adminRecalc': // 채점이 끝난 학생의 총점을 현재 급간 기준(20/16/12/8)으로 다시 계산 (Gemini는 다시 부르지 않음)
       var t0 = Date.now(), done = 0, left = 0, ssn = U_table_(U_SH.SESSION).rows.filter(function (r) { return r['상태'] !== '진행중' && r['채점상태'] !== '대기' && r['채점상태'] !== ''; });
       for (var ri = 0; ri < ssn.length; ri++) {
@@ -796,8 +796,14 @@ function U_adminRoute_(a, req) { // 인증은 공유 앱의 관리자 토큰이 
         return { ok: true };
       });
     case 'adminSaveKeys':
-      PropertiesService.getScriptProperties().setProperty('GEMINI_KEYS', (req.keys || []).join('\n'));
-      PropertiesService.getScriptProperties().deleteProperty('KEY_STATE');
+      // 기존 키는 그대로 두고 새 키를 덧붙인다(같은 키는 한 번만). 이전에는 입력한 것만 남기고 모두 덮어썼다.
+      var have = U_getKeys_(), add = (req.keys || []).map(String).filter(function (k) { return k.length > 10 && have.indexOf(k) < 0; });
+      add.forEach(function (k) { if (have.indexOf(k) < 0) have.push(k); });
+      PropertiesService.getScriptProperties().setProperty('GEMINI_KEYS', have.join('\n'));
+      return { ok: true, keys: U_keyStatus_(), added: add.length };
+    case 'adminDeleteKey': // 목록에서 고른 키(끝 5자리 id) 하나만 삭제
+      var left = U_getKeys_().filter(function (k) { return U_keyId_(k) !== String(req.id); });
+      PropertiesService.getScriptProperties().setProperty('GEMINI_KEYS', left.join('\n'));
       return { ok: true, keys: U_keyStatus_() };
     case 'adminTestKeys':
       try { var r = U_callGemini_('JSON으로만 답하세요: {"ok":true}'); return { ok: true, keys: U_keyStatus_(), sample: r.slice(0, 60) }; }
@@ -1035,11 +1041,15 @@ function U_resetGrades_(cls) {
   return { ok: true, n: n, kept: kept };
 }
 
-function U_gradePending_(maxSeconds, cls) {
+function U_gradePending_(maxSeconds, cls, only) {
   var t0 = Date.now(), done = 0, temp = 0;
   U_lastAiErr_ = ''; U_gradePending_.temp = 0; U_gradePending_.err = '';
   U_finalizeOverdue_();
-  var rows = U_table_(U_SH.SESSION).rows.filter(function (r) { return r['상태'] !== '진행중' && (r['채점상태'] === '대기' || r['채점상태'] === '' || String(r['채점상태']).indexOf('임시') === 0); });
+  var rows = U_table_(U_SH.SESSION).rows.filter(function (r) {
+    if (r['상태'] === '진행중') return false;
+    if (only === 'temp') return String(r['채점상태']).indexOf('임시') === 0;   // 임시(키워드)로 채점된 학생만
+    return r['채점상태'] === '대기' || r['채점상태'] === '' || String(r['채점상태']).indexOf('임시') === 0;
+  });
   if (cls) rows = rows.filter(function (r) { var st = U_student_(String(r['학번']).replace(/\s+/g, '')); return st && String(st.cls) === String(cls); });
   var i;
   for (i = 0; i < rows.length; i++) {
@@ -1175,7 +1185,7 @@ function und_actions_() {
   };
   if (typeof peer_actions_ === 'function') { var pa = peer_actions_(); Object.keys(pa).forEach(function (k) { m[k] = pa[k]; }); }   // 동료평가 집계(Peer.gs)
   ['adminOverview', 'adminMonitor', 'adminDetail', 'adminRegrade', 'adminGradePending', 'adminRecalc', 'adminExtend', 'adminSetLeaves', 'adminReview', 'adminResetGrades', 'adminClearAway',
-   'adminAdjustScore', 'adminReset', 'adminSettings', 'adminSaveSettings', 'adminSaveKeys', 'adminTestKeys', 'adminExport', 'adminFileExport', 'adminFileImport'].forEach(function (a) {
+   'adminAdjustScore', 'adminReset', 'adminSettings', 'adminSaveSettings', 'adminSaveKeys', 'adminDeleteKey', 'adminTestKeys', 'adminExport', 'adminFileExport', 'adminFileImport'].forEach(function (a) {
     m['und' + a.charAt(0).toUpperCase() + a.slice(1)] = { auth: 'a', run: ad(a) };
   });
   return m;
