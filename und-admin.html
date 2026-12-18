@@ -29,14 +29,14 @@
     <div class="filters">
       <select id="fClass"><option value="">전체 반</option></select>
       <select id="fStatus"><option value="">전체 상태</option><option>미접속</option><option>작성 중</option><option>제출</option><option>시간종료</option><option>시간종료(미제출)</option></select>
-      <select id="fGrade"><option value="">전체 채점</option><option value="대기">채점 대기</option><option value="완료">채점 완료</option></select>
+      <select id="fGrade"><option value="">전체 채점</option><option value="대기">채점 대기</option><option value="완료">채점 완료</option><option value="재검필요">재검 필요</option><option value="재검완료">재검 완료</option></select>
       <input type="text" id="fSearch" placeholder="이름·학번 검색">
       <button class="btn small ghost" id="reload">새로고침</button>
       <button class="btn small" id="gradePending" title="위에서 고른 반만 채점해요. 반을 고르지 않으면 전체예요.">채점하기 (선택한 반)</button>
     </div>
     <div id="statusMsg"></div>
     <div class="tablewrap"><table>
-      <thead><tr><th>반</th><th>조</th><th>학번</th><th>이름</th><th>역할</th><th>시간</th><th>상태</th><th>채점</th><th>점수</th><th>이탈</th><th></th></tr></thead>
+      <thead><tr><th>반</th><th>조</th><th>학번</th><th>이름</th><th>역할</th><th>시간</th><th>상태</th><th>채점</th><th>점수</th><th>재검</th><th>이탈</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
   </div>
@@ -119,6 +119,6 @@
 <script src="config.js"></script>
 <script src="assets/common.js?v=20261216"></script>
 <script src="assets/und-api.js?v=20261130"></script>
-<script src="assets/und-admin.js?v=20261218c"></script>
+<script src="assets/und-admin.js?v=20261218d"></script>
 </body>
 </html>

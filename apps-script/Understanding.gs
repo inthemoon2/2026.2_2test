@@ -26,7 +26,7 @@ var U_ROLE_ALIASES = {
 var U_HEAD = {
   ROLEFIX: ['학번', '이름', '역할', '메모'],
   ROSTER: ['학번', '반', '조', '이름', '역할', '비밀번호(암호화)'],
-  SESSION: ['학번', '시작시각', '종료예정', '제출시각', '시작ms', '종료ms', '제한분', '상태', '채점상태', '총점', '만점', '비고', '이탈횟수', '이탈기록', '원점수', '감점', '이탈시간(초)', '이탈중시작(ms)', '마지막활동(ms)'],
+  SESSION: ['학번', '시작시각', '종료예정', '제출시각', '시작ms', '종료ms', '제한분', '상태', '채점상태', '총점', '만점', '비고', '이탈횟수', '이탈기록', '원점수', '감점', '이탈시간(초)', '이탈중시작(ms)', '마지막활동(ms)', '재검'],
   ANSWER: ['학번', '역할', '문항ID', '답안', '글자수', '저장시각', '점수', '만점', '충족항목', '피드백', '채점방식', '교사조정'],
   QUESTION: ['문항ID', '역할', '번호', '제목', '질문', '힌트', '채점기준(JSON)', '만점'],
   SETTING: ['항목', '값', '설명']
@@ -749,9 +749,17 @@ function U_adminRoute_(a, req) { // 인증은 공유 앱의 관리자 토큰이 
         var tot = Math.round((dl0 + real) * 10) / 10;
         t.sh.getRange(row._row, 7).setValue(nw); t.sh.getRange(row._row, 8).setValue(max); t.sh.getRange(row._row, 12).setValue(tot);
         var st = U_student_(sid); if (st) U_updateTotals_(sid, U_questionsForRoles_(st.roles));
+        var se0 = U_session_(sid); if (se0) U_setCells_(se0.t.sh, se0.t.head, se0.row._row, { '재검': 'Y' });   // 점수를 직접 고쳤으면 재검한 것으로 본다
         var n = U_session_(sid).row;
         return { ok: true, score: nw, delta: tot, max: max, total: n['총점'], raw: n['원점수'], pen: n['감점'], sessMax: n['만점'] };
       });
+    case 'adminReview': // 파일 채점 후 교사가 확인한 학생 표시(재검 완료) / 해제
+      return (function () {
+        var s = U_session_(String(req.sid));
+        if (!s) return { ok: false, error: '아직 시작하지 않은 학생이에요.' };
+        U_setCells_(s.t.sh, s.t.head, s.row._row, { '재검': req.done === false ? '' : 'Y' });
+        return { ok: true, reviewed: req.done !== false };
+      })();
     case 'adminClearAway': // 이탈 중 표시가 잘못 남은 경우 교사가 해제(횟수·시간은 건드리지 않음)
       return (function () {
         var s = U_session_(String(req.sid));
@@ -806,14 +814,14 @@ function U_adminMonitor_() {
   return { ok: true, rows: rows, serverNow: now };
 }
 
-// 목록 정렬: 반 → 조 → 학번(빠른 순) → 이름 (Code.gs 의 sortStudents_ 와 같은 기준, 키 이름만 다름)
+// 목록 정렬: 반 → 학번(작은 순) → 이름 (조는 보지 않음: 새로고침해도 같은 순서)
 function sortStudents_function_(a, b) {
-  return (Number(a.cls) - Number(b.cls)) || (Number(a.team) - Number(b.team)) || (sidNum_(a.sid) - sidNum_(b.sid)) || String(a.name).localeCompare(String(b.name), 'ko');
+  return ((Number(a.cls) || 0) - (Number(b.cls) || 0)) || (sidNum_(a.sid) - sidNum_(b.sid)) || String(a.name).localeCompare(String(b.name), 'ko');
 }
 
 function U_adminOverview_() {
-  var S = U_settings_(), roster = U_table_(U_SH.ROSTER).rows, sess = {}, now = Date.now(), chars = {};
-  U_table_(U_SH.ANSWER).rows.forEach(function (a) { var k = String(a['학번']).replace(/\s+/g, ''); chars[k] = (chars[k] || 0) + (Number(a['글자수']) || 0); });
+  var S = U_settings_(), roster = U_table_(U_SH.ROSTER).rows, sess = {}, now = Date.now(), chars = {}, chk = {};
+  U_table_(U_SH.ANSWER).rows.forEach(function (a) { var k = String(a['학번']).replace(/\s+/g, ''); chars[k] = (chars[k] || 0) + (Number(a['글자수']) || 0); if (String(a['채점방식']).indexOf('확인') >= 0) chk[k] = (chk[k] || 0) + 1; });
   U_table_(U_SH.SESSION).rows.forEach(function (r) { sess[String(r['학번']).replace(/\s+/g, '')] = r; });
   var list = roster.map(function (r) {
     var sid = String(r['학번']).replace(/\s+/g, ''), s = sess[sid];
@@ -824,7 +832,8 @@ function U_adminOverview_() {
       minutes: s ? s['제한분'] : U_minutesFor_(roles.length, S), start: s ? s['시작시각'] : '', submitted: s ? s['제출시각'] : '',
       endsAt: s ? Number(s['종료ms']) : null, grade: s ? s['채점상태'] : '', total: s ? s['총점'] : '', max: s ? s['만점'] : '', note: s ? s['비고'] : '',
       awayMs: s && s['이탈중시작(ms)'] !== '' ? Number(s['이탈중시작(ms)']) || 0 : 0, lastMs: s ? Number(s['마지막활동(ms)']) || 0 : 0, chars: chars[sid] || 0,
-      leaves: s ? Number(s['이탈횟수']) || 0 : 0, leaveSec: s ? Number(s['이탈시간(초)']) || 0 : 0 };
+      leaves: s ? Number(s['이탈횟수']) || 0 : 0, leaveSec: s ? Number(s['이탈시간(초)']) || 0 : 0,
+      chk: chk[sid] || 0, reviewed: s && String(s['재검']) === 'Y' };
   });
   list.sort(sortStudents_function_);
   return { ok: true, list: list, serverNow: now };
@@ -967,6 +976,7 @@ function U_fileImport_(list) {
         a.sh.getRange(row._row, a.head.indexOf('교사조정') + 1).setValue(0);
       });
       U_updateTotals_(x.sid, qs);
+      if (qs.some(function (q) { return res[q.id].mode === '파일·확인'; })) { var sx = U_session_(x.sid); if (sx) U_setCells_(sx.t.sh, sx.t.head, sx.row._row, { '재검': '' }); }
     });
     var chk = qs.filter(function (q) { return res[q.id].mode === '파일·확인'; }).map(function (q) { return q.title; });
     if (chk.length) out.check.push(x.st.cls + '반 ' + x.st.team + '조 ' + x.st.name + ' (' + chk.join(', ') + ')');
@@ -1124,7 +1134,7 @@ function und_actions_() {
     undLanding: { auth: 's', run: st(function (sid) { var s = U_student_(sid); return { landing: (U_settings_().LANDING !== 'home' && s && s.roles.length) ? 'und' : 'home' }; }) }
   };
   if (typeof peer_actions_ === 'function') { var pa = peer_actions_(); Object.keys(pa).forEach(function (k) { m[k] = pa[k]; }); }   // 동료평가 집계(Peer.gs)
-  ['adminOverview', 'adminMonitor', 'adminDetail', 'adminRegrade', 'adminGradePending', 'adminRecalc', 'adminExtend', 'adminSetLeaves', 'adminClearAway',
+  ['adminOverview', 'adminMonitor', 'adminDetail', 'adminRegrade', 'adminGradePending', 'adminRecalc', 'adminExtend', 'adminSetLeaves', 'adminReview', 'adminClearAway',
    'adminAdjustScore', 'adminReset', 'adminSettings', 'adminSaveSettings', 'adminSaveKeys', 'adminTestKeys', 'adminExport', 'adminFileExport', 'adminFileImport'].forEach(function (a) {
     m['und' + a.charAt(0).toUpperCase() + a.slice(1)] = { auth: 'a', run: ad(a) };
   });

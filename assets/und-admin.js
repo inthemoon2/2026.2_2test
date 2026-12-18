@@ -35,16 +35,18 @@ const stateClass = s => s === '미접속' ? 'gray' : s === '작성 중' ? 'warn'
 function render() {
   const fc = $('#fClass').value, fs = $('#fStatus').value, fg = $('#fGrade').value, q = $('#fSearch').value.trim();
   const rows = LIST.filter(s => (!fc || String(s.cls) === fc) && (!fs || s.status === fs) &&
-    (!fg || (fg === '대기' ? (s.grade === '대기' || String(s.grade).indexOf('임시') === 0) : String(s.grade).indexOf('완료') === 0)) && (!q || String(s.name).includes(q) || String(s.sid).includes(q)));
+    (!fg || (fg === '대기' ? (s.grade === '대기' || String(s.grade).indexOf('임시') === 0) : fg === '재검필요' ? (s.chk > 0 && !s.reviewed) : fg === '재검완료' ? (s.chk > 0 && s.reviewed) : String(s.grade).indexOf('완료') === 0)) && (!q || String(s.name).includes(q) || String(s.sid).includes(q)))
+    .sort((a, b) => (Number(a.cls) || 0) - (Number(b.cls) || 0) || (parseInt(String(a.sid).replace(/\D/g, ''), 10) || 1e15) - (parseInt(String(b.sid).replace(/\D/g, ''), 10) || 1e15) || String(a.name).localeCompare(String(b.name), 'ko'));
   const cnt = k => LIST.filter(s => s.status === k).length;
   $('#stats').replaceChildren(...[['전체', LIST.length], ['미접속', cnt('미접속')], ['작성 중', cnt('작성 중')],
     ['제출 완료', LIST.filter(s => s.status === '제출' || s.status === '시간종료').length], ['채점 대기', LIST.filter(s => s.grade === '대기' || String(s.grade).indexOf('임시') === 0).length],
-    ['학번 미입력', LIST.filter(s => !s.sid).length]].map(([k, v]) => el('div', { class: 'stat' }, k, el('b', {}, v))));
+    ['재검 필요', LIST.filter(s => s.chk > 0 && !s.reviewed).length], ['학번 미입력', LIST.filter(s => !s.sid).length]].map(([k, v]) => el('div', { class: 'stat' }, k, el('b', {}, v))));
   $('#rows').replaceChildren(...rows.map(s => el('tr', {},
     el('td', {}, s.cls), el('td', {}, s.team), el('td', {}, s.sid || '⚠ 없음'), el('td', {}, s.name),
     el('td', {}, s.roles.map(r => r.replace('AI 윤리·소통 담당', 'AI윤리').replace('프로젝트 매니저', 'PM').replace('도메인 분석가', '도메인').replace('데이터 엔지니어', '데이터').replace('모델 개발자', '모델')).join(' · ')),
     el('td', {}, s.minutes + '분'), el('td', {}, el('span', { class: 'chip ' + stateClass(s.status) }, s.status)),
     el('td', {}, s.grade || '-'), el('td', {}, s.total === '' ? '-' : `${r1(s.total)}/${s.max}`),
+    el('td', { style: 'white-space:nowrap' }, reviewCtl(s)),
     el('td', { style: 'white-space:nowrap' }, s.status === '미접속' ? '-' : leaveCtl(s.sid, s.leaves || 0, s.leaveSec || 0)),
     el('td', { style: 'white-space:nowrap' }, el('button', { class: 'btn small ghost', onclick: () => openDetail(s.sid) }, '상세')))));
 }
@@ -60,6 +62,15 @@ $('#gradePending').onclick = async () => {
   btn.disabled = false;
   note('#statusMsg', r.ok ? `AI 채점 완료 ${r.n}명.` + (r.temp ? ` ⚠ ${r.temp}명은 AI 채점에 실패해 키워드 임시 채점 상태로 남았어요(채점 대기로 계속 표시됨). 사유: ${r.err || '알 수 없음'}. 원인을 해결한 뒤 [채점하기]를 다시 눌러 주세요.` : '') + (r.left ? ` 아직 ${r.left}명이 남았어요. [채점하기]를 한 번 더 눌러 주세요.` : (r.temp ? '' : ' 모두 끝났어요.')) : r.error, r.ok && !r.temp ? 'okm' : 'err'); loadStatus(true);
 };
+
+/* ───── 재검(파일 채점 뒤 선생님이 확인한 학생) ───── */
+function reviewCtl(s) {
+  if (!s.chk) return '-';
+  const set = async done => { const r = await adm('adminReview', { sid: s.sid, done }); if (!r.ok) return toast(r.error || '저장하지 못했어요', true); s.reviewed = done; render(); };
+  return s.reviewed
+    ? el('span', {}, el('span', { class: 'chip ok' }, '재검 완료'), ' ', el('button', { class: 'btn small ghost', title: '재검 표시 해제', onclick: () => set(false) }, '되돌리기'))
+    : el('span', {}, el('span', { class: 'chip warn' }, `확인 ${s.chk}문항`), ' ', el('button', { class: 'btn small', onclick: () => set(true) }, '재검 완료'));
+}
 
 /* ───── 상세 ───── */
 async function openDetail(sid) {
