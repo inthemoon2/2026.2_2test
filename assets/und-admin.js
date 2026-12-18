@@ -52,16 +52,26 @@ function render() {
 }
 ['fClass', 'fStatus', 'fGrade'].forEach(i => $('#' + i).onchange = render);
 $('#fSearch').oninput = render; $('#reload').onclick = () => loadStatus();
-$('#gradePending').onclick = async () => {
+$('#regradeAll').onclick = async () => {
+  const cls = $('#fClass').value, b = $('#regradeAll');
+  const n = LIST.filter(s => (!cls || String(s.cls) === cls) && s.grade && s.grade !== '대기').length;
+  if (!confirm(`${cls ? cls + '반' : '전체'}에서 이미 채점된 ${n}명도 AI로 처음부터 다시 채점할까요?\n(선생님이 직접 조정한 문항 점수는 그대로 두고, 재검 ✔는 해제돼요. AI 키를 많이 써요.)`)) return;
+  b.disabled = true; note('#statusMsg', '채점 결과를 비우는 중…', 'info');
+  const r = await adm('adminResetGrades', { cls }, 330000); b.disabled = false;
+  if (!r.ok) return note('#statusMsg', r.error || '처리하지 못했어요');
+  await loadStatus(true); runGrade();
+};
+$('#gradePending').onclick = () => runGrade();
+async function runGrade() {
   const cls = $('#fClass').value, btn = $('#gradePending');
   const waiting = LIST.filter(s => (!cls || String(s.cls) === cls) && (s.grade === '대기' || String(s.grade).indexOf('임시') === 0)).length;
-  if (!waiting) return note('#statusMsg', (cls ? cls + '반에' : '') + ' 채점할 답안이 없어요.', 'info');
+  if (!waiting) return note('#statusMsg', (cls ? cls + '반에' : '') + ' 새로 채점할 답안이 없어요. 이미 채점된 학생까지 다시 하려면 [다시 채점 (채점된 학생 포함)]을 눌러 주세요.', 'info');
   if (!confirm(`${cls ? cls + '반' : '전체'} 제출 답안 ${waiting}명을 지금 채점할까요? (AI 키를 사용해요)`)) return;
   btn.disabled = true; note('#statusMsg', '채점 중… (한 번에 약 3분까지 진행돼요. 창을 닫지 마세요)', 'info');
   const r = await adm('adminGradePending', { cls }, 330000);
   btn.disabled = false;
   note('#statusMsg', r.ok ? `AI 채점 완료 ${r.n}명.` + (r.temp ? ` ⚠ ${r.temp}명은 AI 채점에 실패해 키워드 임시 채점 상태로 남았어요(채점 대기로 계속 표시됨). 사유: ${r.err || '알 수 없음'}. 원인을 해결한 뒤 [채점하기]를 다시 눌러 주세요.` : '') + (r.left ? ` 아직 ${r.left}명이 남았어요. [채점하기]를 한 번 더 눌러 주세요.` : (r.temp ? '' : ' 모두 끝났어요.')) : r.error, r.ok && !r.temp ? 'okm' : 'err'); loadStatus(true);
-};
+}
 
 /* ───── 재검(파일 채점 뒤 선생님이 확인한 학생) ───── */
 function reviewCtl(s) { return s.reviewed ? el('span', { class: 'chip ok', title: '재검 완료' }, '✔') : '-'; }

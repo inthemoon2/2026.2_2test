@@ -708,6 +708,8 @@ function U_adminRoute_(a, req) { // 인증은 공유 앱의 관리자 토큰이 
     case 'adminRegrade':
       try { U_gradeStudent_(String(req.sid), true); } catch (e) { return { ok: false, error: '채점 실패: ' + e.message }; }
       return U_adminDetail_(req.sid);
+    case 'adminResetGrades': // 이미 채점된 학생도 다시 채점하도록 점수를 비우고 '대기'로 돌림 (교사가 직접 조정한 문항은 그대로)
+      return U_withLock_(function () { return U_resetGrades_(req.cls); });
     case 'adminGradePending': var gn = U_gradePending_(200, req.cls); return { ok: true, n: gn, left: U_gradePending_.left || 0, temp: U_gradePending_.temp || 0, err: U_gradePending_.err || '' };
     case 'adminRecalc': // 채점이 끝난 학생의 총점을 현재 급간 기준(20/16/12/8)으로 다시 계산 (Gemini는 다시 부르지 않음)
       var t0 = Date.now(), done = 0, left = 0, ssn = U_table_(U_SH.SESSION).rows.filter(function (r) { return r['상태'] !== '진행중' && r['채점상태'] !== '대기' && r['채점상태'] !== ''; });
@@ -1013,6 +1015,26 @@ function U_finalizeOverdue_() {
 }
 
 // 교사가 [채점하기]를 눌렀을 때만 채점. cls를 주면 그 반만. 남은 인원도 알려 줌.
+function U_resetGrades_(cls) {
+  var ses = U_table_(U_SH.SESSION), ans = U_table_(U_SH.ANSWER), ok = {}, n = 0, kept = 0;
+  ses.rows.forEach(function (r) {
+    if (r['상태'] === '진행중' || !r['학번']) return;
+    var sid = String(r['학번']).replace(/\s+/g, ''), st = U_student_(sid);
+    if (!st || (cls && String(st.cls) !== String(cls))) return;
+    ok[sid] = 1;
+    U_setCells_(ses.sh, ses.head, r._row, { '채점상태': '대기', '총점': '', '원점수': '', '재검': '' });
+    n++;
+  });
+  var ci = function (h) { return ans.head.indexOf(h) + 1; };
+  ans.rows.forEach(function (a) {
+    var sid = String(a['학번']).replace(/\s+/g, '');
+    if (!ok[sid] || !String(a['답안']).replace(/\s/g, '')) return;
+    if (Number(a['교사조정']) && a['점수'] !== '') { kept++; return; }   // 교사가 직접 조정한 문항은 그대로 둠
+    ans.sh.getRange(a._row, ci('점수'), 1, 5).setValues([['', '', '', '', '']]);   // 점수·만점·충족항목·피드백·채점방식
+  });
+  return { ok: true, n: n, kept: kept };
+}
+
 function U_gradePending_(maxSeconds, cls) {
   var t0 = Date.now(), done = 0, temp = 0;
   U_lastAiErr_ = ''; U_gradePending_.temp = 0; U_gradePending_.err = '';
@@ -1152,7 +1174,7 @@ function und_actions_() {
     undLanding: { auth: 's', run: st(function (sid) { var s = U_student_(sid); return { landing: (U_settings_().LANDING !== 'home' && s && s.roles.length) ? 'und' : 'home' }; }) }
   };
   if (typeof peer_actions_ === 'function') { var pa = peer_actions_(); Object.keys(pa).forEach(function (k) { m[k] = pa[k]; }); }   // 동료평가 집계(Peer.gs)
-  ['adminOverview', 'adminMonitor', 'adminDetail', 'adminRegrade', 'adminGradePending', 'adminRecalc', 'adminExtend', 'adminSetLeaves', 'adminReview', 'adminClearAway',
+  ['adminOverview', 'adminMonitor', 'adminDetail', 'adminRegrade', 'adminGradePending', 'adminRecalc', 'adminExtend', 'adminSetLeaves', 'adminReview', 'adminResetGrades', 'adminClearAway',
    'adminAdjustScore', 'adminReset', 'adminSettings', 'adminSaveSettings', 'adminSaveKeys', 'adminTestKeys', 'adminExport', 'adminFileExport', 'adminFileImport'].forEach(function (a) {
     m['und' + a.charAt(0).toUpperCase() + a.slice(1)] = { auth: 'a', run: ad(a) };
   });
