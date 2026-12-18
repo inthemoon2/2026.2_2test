@@ -115,7 +115,7 @@ function leaveCtl(sid, n, sec, after, big) {
     el('button', { class: 'step', disabled: n <= 0, onclick: () => go(-1) }, '−'),
     el('span', { class: 'chip ' + (n ? 'danger' : 'ok') }, n ? `${n}회 · ${fmtSec(sec)}` : '0회'));
 }
-// ── 문항 점수: 점수 옆 −/+ (0.5점씩, 0~만점 사이) → 부분 점수
+// ── 문항 점수: 점수 옆 −/+ (2점씩, 0~만점 사이) → 부분 점수
 function scoreCtl(sid, it, onTotals) {
   const lab = el('span', { class: 'chip' }), dl = el('span', { class: 'sub', style: 'margin-left:6px' });
   let cur = it.score, busy = false;
@@ -132,8 +132,8 @@ function scoreCtl(sid, it, onTotals) {
   };
   paint();
   return el('span', { class: 'stepper' },
-    el('button', { class: 'step', onclick: () => go(-0.5) }, '−'), lab,
-    el('button', { class: 'step', onclick: () => go(0.5) }, '+'), dl);
+    el('button', { class: 'step', onclick: () => go(-2) }, '−'), lab,
+    el('button', { class: 'step', onclick: () => go(2) }, '+'), dl);
 }
 function leaveBox(r, ses, sid, sumEl) {
   const log = String(ses['이탈기록'] || '');

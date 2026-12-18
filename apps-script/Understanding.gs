@@ -730,7 +730,7 @@ function U_adminRoute_(a, req) { // 인증은 공유 앱의 관리자 토큰이 
         var n = U_session_(String(req.sid)).row;
         return { ok: true, leaves: to, leaveSec: Number(n['이탈시간(초)']) || 0, total: n['총점'], raw: n['원점수'], pen: n['감점'], max: n['만점'] };
       })();
-    case 'adminAdjustScore': // 문항별 부분 점수: 지금 점수에 delta(±0.5 등)를 더하고 빼기 (0~만점 사이)
+    case 'adminAdjustScore': // 문항별 부분 점수: 지금 점수에 delta(교사 화면은 ±2)를 더하고 빼기 (0~만점 사이)
       return U_withLock_(function () {
         var sid = String(req.sid), t = U_table_(U_SH.ANSWER), row = null, d = Number(req.delta);
         t.rows.forEach(function (r) { if (String(r['학번']) === sid && String(r['문항ID']) === String(req.qid)) row = r; });
