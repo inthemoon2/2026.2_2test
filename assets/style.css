@@ -13,6 +13,11 @@ a{color:var(--brand)}
 button,input,select,textarea{font:inherit;color:inherit}
 .wrap{max-width:1000px;margin:0 auto;padding:16px}
 .wide{max-width:1280px}
+.wide.full{max-width:none}
+.score-tbl td{white-space:nowrap}
+.score-tbl th{line-height:1.35}
+.score-tbl td[data-h="역할"]{min-width:11em}
+.score-tbl td[data-h="조정 사유"]{white-space:normal;min-width:10em}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin:0 0 16px}
 .muted{color:var(--mute)} .small{font-size:.875rem} .right{text-align:right} .center{text-align:center}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
