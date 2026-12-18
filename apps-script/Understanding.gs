@@ -206,7 +206,7 @@ function U_questionsRaw_() {
     var rub = [];
     try { rub = JSON.parse(r['채점기준(JSON)']); } catch (e) { }
     return { id: String(r['문항ID']), role: U_normRole_(r['역할']) || String(r['역할']), no: Number(r['번호']) || 0, title: String(r['제목']),
-      q: String(r['질문']), hint: String(r['힌트']), max: Number(r['만점']) || 5, rubric: rub };
+      q: String(r['질문']), hint: String(r['힌트']), max: U_Q_MAX, rubric: rub };
   });
 }
 function U_questionsForRoles_(roles) {
@@ -295,8 +295,12 @@ function U_answersOf_(sid, qs, onlyText) {
   var map = U_answerRows_(sid).map;
   return qs.map(function (q) {
     var r = map[q.id] || {};
-    return { id: q.id, role: q.role, answer: String(r['답안'] || ''), score: r['점수'] === '' || r['점수'] === undefined ? null : Number(r['점수']),
-      max: Number(r['만점']) || q.max, hits: String(r['충족항목'] || ''), feedback: String(r['피드백'] || ''), mode: String(r['채점방식'] || ''), delta: Number(r['교사조정']) || 0, _row: r._row };
+    var hits = String(r['충족항목'] || ''), delta = Number(r['교사조정']) || 0;
+    var score = r['점수'] === '' || r['점수'] === undefined ? null : Number(r['점수']);
+    // 예전 5점 만점으로 저장된 점수는 충족 항목에서 4점 만점(4/2/0)으로 다시 계산한다
+    if (score !== null && Number(r['만점']) !== q.max && hits) score = Math.min(q.max, Math.max(0, Math.round((U_qScore_(hits.split('').filter(function (c) { return c === 'O'; }).length, hits.length, q.max) + delta) * 10) / 10));
+    return { id: q.id, role: q.role, answer: String(r['답안'] || ''), score: score,
+      max: q.max, hits: hits, feedback: String(r['피드백'] || ''), mode: String(r['채점방식'] || ''), delta: delta, _row: r._row, stale: score !== null && Number(r['만점']) !== q.max };
   });
 }
 
@@ -517,7 +521,7 @@ function U_gradeStudent_(sid, force) {
   var a = U_answerRows_(sid);
   todo.forEach(function (x) {
     var r = results[x.q.id], n = x.q.rubric.length || 1, ok = r.hits.filter(Boolean).length;
-    var score = Math.round(ok / n * x.q.max * 10) / 10, row = a.map[x.q.id];
+    var score = U_qScore_(ok, n, x.q.max), row = a.map[x.q.id];
     if (row) { a.sh.getRange(row._row, 7, 1, 5).setValues([[score, x.q.max, r.hits.map(function (h) { return h ? 'O' : 'X'; }).join(''), r.feedback, r.mode]]); a.sh.getRange(row._row, a.head.indexOf('교사조정') + 1).setValue(0); }
   });
   U_updateTotals_(sid, qs);
@@ -536,24 +540,42 @@ function und_deductions_() {
   } catch (e) { /* 이해도 시트가 없으면 차감 없음 */ }
   return out;
 }
-// 충족 비율(%) → 20/16/12/8점 (평가 기준표 단계). 기준 비율은 설정 BAND_20/16/12
-function U_bandScore_(pct, S) {
-  var p = Math.round(pct * 10) / 10;
-  return p >= S.BAND_20 ? 20 : (p >= S.BAND_16 ? 16 : (p >= S.BAND_12 ? 12 : 8));
+/* 이해도 점검 배점 규칙
+ *  - 문항 점수: 충족 항목 전부 4점 / 절반 이상 2점(교사 참고용) / 절반 미만 0점.
+ *  - 실제 감점: 문항 점수가 2점 미만(= 절반 미만 충족)인 문항 1개당 4점. 2점·4점이면 감점 없음.
+ *  - 역할별로 감점을 합친 뒤 '맡은 역할 수'로 나눈 평균을 쓴다 → 역할이 1개든 2개든 최대 8점 감점(최저 12점).
+ */
+var U_Q_MAX = 4;
+function U_qScore_(ok, n, max) {
+  var r = n ? ok / n : 0;
+  return r >= 1 ? max : (r >= 0.5 ? max / 2 : 0);
+}
+function U_deductOf_(qs, ans) {
+  var per = {}, roles = [];
+  qs.forEach(function (q, i) {
+    if (roles.indexOf(q.role) < 0) { roles.push(q.role); per[q.role] = 0; }
+    if (ans[i].score !== null && ans[i].score < q.max / 2) per[q.role] += q.max;
+  });
+  var sum = 0; roles.forEach(function (r) { sum += per[r]; });
+  return roles.length ? Math.round(sum / roles.length * 10) / 10 : 0;
 }
 
 function U_updateTotals_(sid, qs) {
-  var ans = U_answersOf_(sid, qs), total = 0, max = 0, pending = false, kw = false;
-  ans.forEach(function (a, i) {
-    max += qs[i].max;
-    if (a.score === null) pending = true; else total += a.score;
+  var ans = U_answersOf_(sid, qs), pending = false, kw = false;
+  ans.forEach(function (a) {
+    if (a.score === null) pending = true;
     if (a.mode === '키워드') kw = true;
   });
+  // 예전 5점 기준으로 저장된 문항 점수는 4점 기준 값으로 시트에 고쳐 둔다
+  if (ans.some(function (a) { return a.stale; })) {
+    var ar = U_answerRows_(sid);
+    ans.forEach(function (a) { var row = ar.map[a.id]; if (a.stale && row) { ar.sh.getRange(row._row, 7).setValue(a.score); ar.sh.getRange(row._row, 8).setValue(U_Q_MAX); } });
+  }
   var s = U_session_(sid);
   if (s && s.row['상태'] !== '진행중') {
     var S = U_settings_(), pen = (Number(s.row['이탈횟수']) || 0) * S.LEAVE_PENALTY;
-    // 문항별 충족 비율(교사 조정 포함)을 평가 기준 급간 20/16/12/8점으로 바꾼다. 채점이 덜 끝났으면 점수를 비워 둔다.
-    var raw = pending ? '' : U_bandScore_(max ? total / max * 100 : 0, S), fin = pending ? '' : Math.max(0, Math.round((raw - pen) * 10) / 10);
+    // 20점에서 (틀린 문항 감점의 역할 평균)을 뺀다. 채점이 덜 끝났으면 점수를 비워 둔다.
+    var raw = pending ? '' : Math.round((U_BAND_MAX - U_deductOf_(qs, ans)) * 10) / 10, fin = pending ? '' : Math.max(0, Math.round((raw - pen) * 10) / 10);
     U_setCells_(s.t.sh, s.t.head, s.row._row, { '원점수': raw, '감점': pen, '총점': fin, '만점': U_BAND_MAX, '채점상태': pending ? '대기' : (kw ? '임시(키워드)' : '완료') });
   }
 }
@@ -715,10 +737,12 @@ function U_adminRoute_(a, req) { // 인증은 공유 앱의 관리자 토큰이 
         if (!row) return { ok: false, error: '문항을 찾을 수 없어요.' };
         if (row['점수'] === '' || row['점수'] === undefined) return { ok: false, error: '아직 채점되지 않은 문항이에요. 먼저 채점을 마쳐 주세요.' };
         if (isNaN(d) || Math.abs(d) > 5) return { ok: false, error: '조정 값이 올바르지 않아요.' };
-        var max = Number(row['만점']) || 5, cur = Number(row['점수']);
+        var max = U_Q_MAX, cur = Number(row['점수']);
+        var hs = String(row['충족항목'] || ''), dl0 = Number(row['교사조정']) || 0;
+        if (Number(row['만점']) !== max && hs) cur = Math.min(max, Math.max(0, U_qScore_(hs.split('').filter(function (c) { return c === 'O'; }).length, hs.length, max) + dl0));   // 예전 5점 기준 점수는 먼저 4점 기준으로
         var nw = Math.min(max, Math.max(0, Math.round((cur + d) * 10) / 10)), real = Math.round((nw - cur) * 10) / 10;
-        var tot = Math.round(((Number(row['교사조정']) || 0) + real) * 10) / 10;
-        t.sh.getRange(row._row, 7).setValue(nw); t.sh.getRange(row._row, 12).setValue(tot);
+        var tot = Math.round((dl0 + real) * 10) / 10;
+        t.sh.getRange(row._row, 7).setValue(nw); t.sh.getRange(row._row, 8).setValue(max); t.sh.getRange(row._row, 12).setValue(tot);
         var st = U_student_(sid); if (st) U_updateTotals_(sid, U_questionsForRoles_(st.roles));
         var n = U_session_(sid).row;
         return { ok: true, score: nw, delta: tot, max: max, total: n['총점'], raw: n['원점수'], pen: n['감점'], sessMax: n['만점'] };
@@ -932,7 +956,7 @@ function U_fileImport_(list) {
         var row = a.map[q.id], r = res[q.id];
         if (!row) return;
         if (ans[i].delta && ans[i].score !== null) { out.kept++; return; }   // 교사가 조정한 문항은 그대로 둠
-        var n = q.rubric.length || 1, score = Math.round(r.hits.filter(Boolean).length / n * q.max * 10) / 10;
+        var n = q.rubric.length || 1, score = U_qScore_(r.hits.filter(Boolean).length, n, q.max);
         a.sh.getRange(row._row, 7, 1, 5).setValues([[score, q.max, r.hits.map(function (h) { return h ? 'O' : 'X'; }).join(''), r.feedback, r.mode]]);
         a.sh.getRange(row._row, a.head.indexOf('교사조정') + 1).setValue(0);
       });
@@ -1068,7 +1092,7 @@ function U_seedQuestions_() {
   U_cacheDel_('qs');
   var sh = ss_().getSheetByName(U_SH.QUESTION);
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, U_HEAD.QUESTION.length).clearContent();
-  var vals = U_QUESTIONS_SEED.map(function (q) { return [q.id, q.role, q.no, q.title, q.q, q.hint, JSON.stringify(q.rubric), 5]; });
+  var vals = U_QUESTIONS_SEED.map(function (q) { return [q.id, q.role, q.no, q.title, q.q, q.hint, JSON.stringify(q.rubric), U_Q_MAX]; });
   sh.getRange(2, 1, vals.length, U_HEAD.QUESTION.length).setValues(vals);
   sh.setColumnWidth(5, 420); sh.setColumnWidth(7, 420);
 }

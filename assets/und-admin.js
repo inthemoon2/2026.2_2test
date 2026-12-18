@@ -158,7 +158,7 @@ $('#mDetail').addEventListener('click', e => { if (e.target.id === 'mDetail') cl
 async function loadSettings() {
   const r = await adm('adminSettings');
   if (!r.ok) return;
-  ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'BAND_20', 'BAND_16', 'BAND_12', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => { $('#s_' + k).value = r.settings[k]; });
+  ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => { $('#s_' + k).value = r.settings[k]; });
   renderKeys(r.keys);
   if (r.version) $('#serverVer').textContent = '서버 버전 ' + r.version;
 }
@@ -166,14 +166,14 @@ function renderKeys(keys) {
   $('#keyList').replaceChildren(keys.length ? el('div', {}, el('b', {}, `등록된 키 ${keys.length}개`), ...keys.map(k => el('div', {}, `${k.id} — `, el('span', { class: 'chip ' + (k.status === '사용 가능' ? 'ok' : 'warn') }, k.status)))) : el('p', { class: 'sub' }, '등록된 키가 없어요.'));
 }
 $('#saveSettings').onclick = async () => {
-  const s = {}; ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'BAND_20', 'BAND_16', 'BAND_12', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => s[k] = $('#s_' + k).value);
+  const s = {}; ['MINUTES_1', 'MINUTES_2', 'MINUTES_3', 'MAX_CHARS', 'GRACE_SEC', 'LEAVE_PENALTY', 'START_PW', 'SHOW_RESULT', 'LANDING', 'GEMINI_MODEL'].forEach(k => s[k] = $('#s_' + k).value);
   const r = await adm('adminSaveSettings', { settings: s });
   note('#settingsMsg', r.ok ? '저장했어요.' : r.error, r.ok ? 'okm' : 'err');
 };
 $('#recalc').onclick = async () => {
   note('#settingsMsg', '다시 계산하는 중…', 'okm');
   const r = await adm('adminRecalc');
-  note('#settingsMsg', r.ok ? `${r.n}명의 점수를 20/16/12/8점 기준으로 다시 계산했어요.` + (r.left ? ` (남은 ${r.left}명은 한 번 더 눌러 주세요)` : '') : r.error, r.ok ? 'okm' : 'err');
+  note('#settingsMsg', r.ok ? `${r.n}명의 점수를 새 배점 규칙(문항 4점, 역할 평균 감점)으로 다시 계산했어요.` + (r.left ? ` (남은 ${r.left}명은 한 번 더 눌러 주세요)` : '') : r.error, r.ok ? 'okm' : 'err');
 };
 $('#saveKeys').onclick = async () => {
   const keys = $('#keysBox').value.split(/[\s,]+/).filter(k => k.length > 10);
