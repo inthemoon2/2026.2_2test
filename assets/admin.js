@@ -285,7 +285,7 @@
   /* ───────── 채점표 ───────── */
   function tableHtml() {
     const t = A.table; if (!t) return '';
-    return '<div class="card"><div class="row"><h2 class="grow" style="margin:0">채점표 (구글 시트 "채점표" 탭과 같은 내용)</h2><button class="btn ghost sm" data-act="tcsv">CSV로 저장</button></div><p class="small muted">조 점수 + 개인 조정 + 동료평가 환산을 합친 학생별 점수예요. "채점 중"은 아직 빈 항목이 있다는 뜻입니다.</p><div class="tbl-wrap"><table class="tbl"><thead><tr>' + t.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' + t.rows.map(function (r) { return '<tr>' + t.headers.map(function (h) { return '<td>' + esc(r[h]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></div>';
+    return '<div class="card"><div class="row"><h2 class="grow" style="margin:0">채점표 (구글 시트 "채점표" 탭과 같은 내용)</h2><button class="btn ghost sm" data-act="tcsv">CSV로 저장</button></div><p class="small muted">조 점수 + 개인 조정 + 동료평가 환산을 합친 뒤 이해도 차감(20 − 이해도 점검 점수)을 뺀 학생별 점수예요. 이해도 칸이 비어 있으면 아직 채점 전이라 차감되지 않은 학생입니다. "채점 중"은 아직 빈 항목이 있다는 뜻입니다.</p><div class="tbl-wrap"><table class="tbl"><thead><tr>' + t.headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' + t.rows.map(function (r) { return '<tr>' + t.headers.map(function (h) { return '<td>' + esc(r[h]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></div>';
   }
 
   /* ───────── 동료평가 가져오기 ───────── */

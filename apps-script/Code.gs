@@ -49,7 +49,7 @@ const SH = {
   files:    { name: '파일',     text: true,  headers: ['파일ID', '팀ID', '종류', '필드', '파일명', '크기', '링크', '메타', '업로더', '일시', '사용'] },
   tscore:   { name: '조채점',   text: false, headers: ['팀ID', '반', '조', '기획안', '기획안_사유', '전처리', '전처리_사유', '모델생성', '모델생성_사유', '모델평가', '모델평가_사유', '채점일시'] },
   sscore:   { name: '개인채점', text: false, headers: ['팀ID', '이름', '학번', '결석', '조정_기획안', '조정_전처리', '조정_모델생성', '조정_모델평가', '조정사유', '동료원점수', '동료응답수', '동료환산', '수정일시'] },
-  view:     { name: '채점표',   text: false, headers: ['반', '조', '분야', '학번', '이름', '역할', '결석', '기획안(20)', '전처리(20)', '모델생성(20)', '모델평가(20)', '동료평가 원점수', '동료평가 환산(20)', '합계', '개인조정', '조정 사유', '상태'] },
+  view:     { name: '채점표',   text: false, headers: ['반', '조', '분야', '학번', '이름', '역할', '결석', '기획안(20)', '전처리(20)', '모델생성(20)', '모델평가(20)', '동료평가 원점수', '동료평가 환산(20)', '이해도 점검(20)', '이해도 차감', '합계', '개인조정', '조정 사유', '상태'] },
   virtual:  { name: '가상채점', text: true,  headers: ['실행일시', '팀ID', '반', '조', '평가요소', '제안점수', '충족한 점검', '미충족 점검', '상세 근거'] },
   peer:     { name: '동료평가', text: true,  headers: ['가져온일시', '평가자', '피평가자', '점수(평균)', '점수들'] },
   checks:   { name: '차시점검_학생', text: true, headers: ['팀ID', '차시', '이름', '참여도', '비고', '질문·고민', '기록일시'] },
@@ -302,6 +302,12 @@ function sheet_(key) {
     // 제출 양식(항목)이 바뀌면 이전 시트는 이름만 바꿔 보관하고 새 양식으로 다시 만든다 (기록은 지우지 않는다)
     const have = sh.getLastColumn() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0] : [];
     if (have.join('|') !== def.headers.join('|')) { sh.setName(def.name + '_이전양식_' + Date.now().toString(36)); sh = null; }
+  }
+  if (sh && key === 'view') {
+    // 채점표는 다시 만들어지는 요약표라, 열이 늘면 제목 줄만 새로 쓴다
+    if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+    const head = sh.getRange(1, 1, 1, n);
+    if (head.getValues()[0].join('|') !== def.headers.join('|')) head.setValues([def.headers]).setFontWeight('bold').setBackground('#1D6A8A').setFontColor('#FFFFFF');
   }
   if (!sh) {
     sh = ss.insertSheet(def.name);
@@ -1455,10 +1461,13 @@ function refreshView_() {
   const stud = readAll_('students').sort(sortStudents_);
   const rows = stud.map(function (s) {
     const s2 = ss[s['팀ID'] + '|' + s['이름']] || null, eff = effective_(s2, tmap[s['팀ID']] || emptyTsc_(), base, dmap[String(s['학번'])] || 0);
+    // 이해도 점검은 채점이 끝난 학생만 점수가 있다. 결석 학생은 차감하지 않으므로 차감 칸을 비운다.
+    const ded = dmap[String(s['학번'])], graded = ded !== undefined;
     return {
       반: s['반'], 조: s['조'], 분야: teams[s['팀ID']] ? teams[s['팀ID']]['분야'] : '', 학번: s['학번'], 이름: s['이름'], 역할: s['역할'], 결석: eff.absent ? 'Y' : '',
       '기획안(20)': eff.E.E1 == null ? '' : eff.E.E1, '전처리(20)': eff.E.E2 == null ? '' : eff.E.E2, '모델생성(20)': eff.E.E3 == null ? '' : eff.E.E3, '모델평가(20)': eff.E.E4 == null ? '' : eff.E.E4,
       '동료평가 원점수': s2 ? s2['동료원점수'] : '', '동료평가 환산(20)': eff.peer == null ? '' : eff.peer,
+      '이해도 점검(20)': graded ? Math.round((20 - ded) * 10) / 10 : '', '이해도 차감': graded && !eff.absent ? ded : '',
       합계: eff.total == null ? '' : eff.total, 개인조정: (eff.adjusted || eff.ded > 0) ? 'Y' : '', '조정 사유': [s2 ? s2['조정사유'] : '', eff.ded > 0 ? '이해도 점검 −' + eff.ded + '점' : ''].filter(Boolean).join(' / '),
       상태: eff.absent ? '결석(기본점수)' : (eff.complete ? '완료' : '채점 중'),
     };
