@@ -73,7 +73,7 @@
       <label style="margin-top:12px">Gemini 모델 이름</label>
       <input type="text" id="s_GEMINI_MODEL">
       <p class="sub" style="margin-top:6px">이미 시작한 학생의 제한 시간은 바뀌지 않아요. (개별 연장은 현황 표에서)</p>
-      <p class="sub" style="margin-top:6px"><b>배점 규칙</b>: 문항 4점(충족 전부 4점 · 절반 이상 2점은 교사 참고용 · 절반 미만 0점). 실제로는 <b>절반 미만 충족한 문항 1개당 4점 감점</b>이고, 역할별 감점을 합쳐 <b>맡은 역할 수로 나눈 평균</b>을 20점에서 뺍니다. 역할이 1개든 2개든 최대 8점 감점(최저 12점)이에요.</p>
+      <p class="sub" style="margin-top:6px"><b>배점 규칙</b>: 문항은 4점(프로젝트 내용을 담아 설명) · 2점(형식적·이론적 설명) · 0점입니다. 역할별로 두 문항을 합쳐 0~2점 → 8점, 4점 → 12점, 6점 → 16점, 8점 → 20점으로 바꾸고, 역할이 둘 이상이면 역할 점수의 평균을 씁니다.</p>
       <button class="btn" id="saveSettings">설정 저장</button> <button class="btn ghost" id="recalc" title="이미 채점된 학생의 점수를 현재 배점 규칙으로 다시 계산">점수 다시 계산</button><span id="settingsMsg" style="margin-left:10px"></span>
     </div>
     <div class="card">
