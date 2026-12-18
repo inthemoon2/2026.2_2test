@@ -562,7 +562,7 @@ function U_rawScore_(qs, ans) {
     sum[q.role] += ans[i].score || 0; mx[q.role] += q.max;
   });
   var t = 0; roles.forEach(function (r) { t += U_roleBand_(sum[r], mx[r]); });
-  return roles.length ? Math.round(t / roles.length * 10) / 10 : 8;
+  return roles.length ? Math.round(t / roles.length) : 8;   // 역할이 3개 이상이면 평균에 소수가 생기므로 정수로 반올림
 }
 
 function U_updateTotals_(sid, qs) {
